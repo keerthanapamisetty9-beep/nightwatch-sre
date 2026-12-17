@@ -1,4 +1,3 @@
-export function nightwatchSonarFindingProbe(): number {
-  const nightwatchSonarFindingProbeUnused = 1;
-  return 0;
+export function nightwatchSonarFindingProbe(value: number): boolean {
+  return value > value;
 }
