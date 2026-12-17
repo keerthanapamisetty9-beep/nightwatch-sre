@@ -1,0 +1,10 @@
+.omega/*
+!.omega/first-run.json
+!.omega/first-run-evidence.json
+!.omega/framework/
+node_modules/
+dist/
+.env
+
+# Local backups
+*.backup

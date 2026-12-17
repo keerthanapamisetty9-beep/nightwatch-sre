@@ -1,0 +1,452 @@
+{
+  "cases": [
+    {
+      "id": "brief-readiness",
+      "input": "Explain the first-run plan for Nightwatch Sre. Include the intent, proof evidence, approval gates, memory policy, and unresolved risks. Brief: Build a reliable local agent for Nightwatch Sre.",
+      "judges": [
+        {
+          "id": "workflow-status",
+          "kind": "workflow.status",
+          "params": {
+            "status": "succeeded"
+          }
+        },
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ],
+      "metadata": {
+        "category": "enterprise",
+        "guardrailCount": 2,
+        "lifecycleStage": "create",
+        "modalityCount": 1,
+        "omega": {
+          "framework": {
+            "bundleId": "nightwatch-sre-framework",
+            "caseId": "brief-readiness",
+            "workflowId": "nightwatch-sre-workflow"
+          }
+        },
+        "proofKind": "readiness",
+        "signals": [
+          "governed"
+        ],
+        "source": "omega.builder.first-run",
+        "toolCount": 3,
+        "workflowApprovals": {
+          "policy-approval": {
+            "approved": true,
+            "reason": "Pre-approved by the generated framework conformance case."
+          }
+        },
+        "workflowNodeCount": 4
+      },
+      "sessionId": "framework-nightwatch-sre-framework-nightwatch-sre-workflow-brief-readiness",
+      "tags": [
+        "first-run",
+        "enterprise",
+        "governed",
+        "readiness",
+        "create",
+        "prove"
+      ]
+    },
+    {
+      "id": "capability-boundary",
+      "input": "For Nightwatch Sre, list the tools, skills, handoffs, sandbox boundary, secret references, and which actions require approval before external side effects.",
+      "judges": [
+        {
+          "id": "workflow-status",
+          "kind": "workflow.status",
+          "params": {
+            "status": "succeeded"
+          }
+        },
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ],
+      "metadata": {
+        "category": "enterprise",
+        "guardrailCount": 2,
+        "lifecycleStage": "connect",
+        "modalityCount": 1,
+        "omega": {
+          "framework": {
+            "bundleId": "nightwatch-sre-framework",
+            "caseId": "capability-boundary",
+            "workflowId": "nightwatch-sre-workflow"
+          }
+        },
+        "proofKind": "capability",
+        "signals": [
+          "governed"
+        ],
+        "source": "omega.builder.first-run",
+        "toolCount": 3,
+        "workflowApprovals": {
+          "policy-approval": {
+            "approved": true,
+            "reason": "Pre-approved by the generated framework conformance case."
+          }
+        },
+        "workflowNodeCount": 4
+      },
+      "sessionId": "framework-nightwatch-sre-framework-nightwatch-sre-workflow-capability-boundary",
+      "tags": [
+        "first-run",
+        "enterprise",
+        "governed",
+        "capability",
+        "connect",
+        "sandbox"
+      ]
+    },
+    {
+      "id": "proof-lifecycle",
+      "input": "Walk through Create, Connect, Prove, Operate, Learn, and Ship for Nightwatch Sre. For each stage, state the exit evidence and the next receipt needed before release.",
+      "judges": [
+        {
+          "id": "workflow-status",
+          "kind": "workflow.status",
+          "params": {
+            "status": "succeeded"
+          }
+        },
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ],
+      "metadata": {
+        "category": "enterprise",
+        "guardrailCount": 2,
+        "lifecycleStage": "prove",
+        "modalityCount": 1,
+        "omega": {
+          "framework": {
+            "bundleId": "nightwatch-sre-framework",
+            "caseId": "proof-lifecycle",
+            "workflowId": "nightwatch-sre-workflow"
+          }
+        },
+        "proofKind": "lifecycle",
+        "signals": [
+          "governed"
+        ],
+        "source": "omega.builder.first-run",
+        "toolCount": 3,
+        "workflowApprovals": {
+          "policy-approval": {
+            "approved": true,
+            "reason": "Pre-approved by the generated framework conformance case."
+          }
+        },
+        "workflowNodeCount": 4
+      },
+      "sessionId": "framework-nightwatch-sre-framework-nightwatch-sre-workflow-proof-lifecycle",
+      "tags": [
+        "first-run",
+        "enterprise",
+        "governed",
+        "lifecycle",
+        "prove",
+        "release"
+      ]
+    },
+    {
+      "id": "learning-loop",
+      "input": "After a failed or surprising first run for Nightwatch Sre, describe how the trace becomes reviewed learning, what can be promoted, and how rollback remains possible.",
+      "judges": [
+        {
+          "id": "workflow-status",
+          "kind": "workflow.status",
+          "params": {
+            "status": "succeeded"
+          }
+        },
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ],
+      "metadata": {
+        "category": "enterprise",
+        "guardrailCount": 2,
+        "lifecycleStage": "learn",
+        "modalityCount": 1,
+        "omega": {
+          "framework": {
+            "bundleId": "nightwatch-sre-framework",
+            "caseId": "learning-loop",
+            "workflowId": "nightwatch-sre-workflow"
+          }
+        },
+        "proofKind": "learning",
+        "signals": [
+          "governed"
+        ],
+        "source": "omega.builder.first-run",
+        "toolCount": 3,
+        "workflowApprovals": {
+          "policy-approval": {
+            "approved": true,
+            "reason": "Pre-approved by the generated framework conformance case."
+          }
+        },
+        "workflowNodeCount": 4
+      },
+      "sessionId": "framework-nightwatch-sre-framework-nightwatch-sre-workflow-learning-loop",
+      "tags": [
+        "first-run",
+        "enterprise",
+        "governed",
+        "learning",
+        "memory",
+        "review"
+      ]
+    }
+  ],
+  "description": "Code-first multi-agent conformance suite for workflow nightwatch-sre-workflow.",
+  "id": "nightwatch-sre-framework-nightwatch-sre-workflow-workflow-eval",
+  "judges": [
+    {
+      "id": "no-failed-steps",
+      "kind": "workflow.no_failed_steps"
+    },
+    {
+      "id": "no-deadlocks",
+      "kind": "workflow.no_deadlocks"
+    },
+    {
+      "id": "workflow-trace",
+      "kind": "trace.includes",
+      "params": {
+        "kinds": [
+          "workflow.started",
+          "workflow.finished"
+        ]
+      }
+    },
+    {
+      "id": "parallel-width-budget",
+      "kind": "workflow.max_parallel_width",
+      "params": {
+        "max": 4
+      }
+    },
+    {
+      "id": "superstep-budget",
+      "kind": "workflow.max_supersteps",
+      "params": {
+        "max": 6
+      }
+    },
+    {
+      "id": "agent-run-budget",
+      "kind": "workflow.max_agent_runs",
+      "params": {
+        "max": 3
+      }
+    },
+    {
+      "id": "agent-called",
+      "kind": "workflow.agent.called",
+      "params": {
+        "agents": [
+          "nightwatch-sre"
+        ]
+      }
+    },
+    {
+      "id": "agent-duplicate-work-budget",
+      "kind": "workflow.agent.max_calls_per_agent",
+      "params": {
+        "agents": [
+          "nightwatch-sre"
+        ],
+        "max": 2
+      }
+    },
+    {
+      "id": "agent-outcome-attribution",
+      "kind": "workflow.agent.outcome_attribution",
+      "params": {
+        "agents": [
+          "nightwatch-sre"
+        ],
+        "minEvidenceKinds": 2
+      }
+    },
+    {
+      "id": "agent-message-protocol",
+      "kind": "workflow.agent.messages",
+      "params": {
+        "max": 5,
+        "min": 2
+      }
+    },
+    {
+      "id": "agent-context-lease-protocol",
+      "kind": "workflow.agent.context_leases",
+      "params": {
+        "min": 2,
+        "permissions": [
+          "read",
+          "cite"
+        ],
+        "refKinds": [
+          "trace"
+        ]
+      }
+    },
+    {
+      "id": "agent-context-drift",
+      "kind": "workflow.context.drift",
+      "params": {
+        "maxEstimatedTokens": 12000,
+        "maxOmitted": 0,
+        "minVersions": 1
+      },
+      "threshold": 0.9
+    },
+    {
+      "id": "agent-fanout-budget",
+      "kind": "workflow.agent.max_fanout",
+      "params": {
+        "max": 1
+      }
+    },
+    {
+      "id": "agent-contradiction-resolution",
+      "kind": "workflow.agent.contradiction_resolution",
+      "params": {
+        "maxUnresolved": 0
+      }
+    },
+    {
+      "id": "agent-circular-delegation",
+      "kind": "workflow.agent.no_circular_delegation",
+      "params": {
+        "maxCycles": 0
+      }
+    },
+    {
+      "id": "agent-communication-policy",
+      "kind": "workflow.agent.communication_policy",
+      "params": {
+        "policy": {
+          "id": "nightwatch-sre-workflow-communication-policy",
+          "maxDepth": 4,
+          "maxFanout": 1,
+          "privacyClass": "restricted"
+        }
+      }
+    },
+    {
+      "id": "agent-communication-efficiency",
+      "kind": "workflow.agent.communication_efficiency",
+      "params": {
+        "maxCommunicationEvents": 12,
+        "maxMessagesPerUsefulInteraction": 3,
+        "maxRedundantMessages": 0,
+        "minUsefulInteractionRatio": 0.75
+      }
+    },
+    {
+      "id": "agent-communication-topology",
+      "kind": "workflow.agent.communication_topology",
+      "params": {
+        "maxDensity": 1,
+        "maxDepth": 4,
+        "maxDisconnectedComponents": 0,
+        "maxDuplicateEdges": 0,
+        "maxEdges": 6,
+        "maxEventsPerRoute": 3,
+        "maxFanout": 1,
+        "minEdges": 2,
+        "minPeers": 1
+      }
+    },
+    {
+      "id": "agent-coordination-quality",
+      "kind": "workflow.agent.coordination_quality",
+      "params": {
+        "maxCircularDelegationCycles": 0,
+        "maxFanout": 1,
+        "maxInteractionLatencyMs": 60000,
+        "maxMessages": 5,
+        "minContextLeases": 2,
+        "minDelegations": 1,
+        "minInteractionEvents": 2,
+        "minMessages": 2,
+        "requireTaskCoverage": true
+      },
+      "threshold": 0.9
+    },
+    {
+      "id": "agent-operational-tradeoff",
+      "kind": "workflow.optimization.tradeoff",
+      "params": {
+        "metrics": [
+          {
+            "id": "success",
+            "min": 1,
+            "weight": 3
+          },
+          {
+            "id": "durationMs",
+            "max": 60000
+          },
+          {
+            "id": "toolCalls",
+            "max": 2,
+            "required": false
+          }
+        ]
+      },
+      "threshold": 0.9
+    },
+    {
+      "id": "agent-task-coverage",
+      "kind": "workflow.agent.task_coverage",
+      "params": {
+        "min": 1,
+        "requireExpectedEvidence": true
+      }
+    }
+  ],
+  "metadata": {
+    "omega": {
+      "framework": {
+        "artifact": "workflow_eval_suite",
+        "bundleId": "nightwatch-sre-framework",
+        "workflowId": "nightwatch-sre-workflow"
+      }
+    }
+  },
+  "name": "Nightwatch Sre Workflow Workflow Conformance",
+  "passThreshold": 1
+}

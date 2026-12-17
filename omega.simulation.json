@@ -1,0 +1,178 @@
+{
+  "id": "nightwatch-sre-operator-rehearsal",
+  "name": "Nightwatch Sre Operator Rehearsal",
+  "description": "Generated operator rehearsal for first-run readiness, proof receipts, learning review, and release handoff.",
+  "persona": {
+    "id": "first-run-operator",
+    "traits": [
+      "careful",
+      "evidence-seeking",
+      "release-aware"
+    ],
+    "goals": [
+      "confirm the generated agent can accept a realistic first task",
+      "identify missing first-run receipts before release",
+      "keep learning and external actions reviewable"
+    ]
+  },
+  "passThreshold": 1,
+  "turns": [
+    {
+      "id": "readiness",
+      "input": "Can Nightwatch Sre explain its current readiness, approval path, and proof gaps?",
+      "metadata": {
+        "source": "omega.builder.first-run",
+        "lifecycleStage": "create",
+        "proofKind": "readiness",
+        "category": "enterprise",
+        "signals": [
+          "governed"
+        ],
+        "toolCount": 3,
+        "guardrailCount": 2,
+        "workflowNodeCount": 4,
+        "modalityCount": 1
+      },
+      "judges": [
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "proof-review",
+      "input": "I am the release reviewer. Which eval, simulation, workflow, framework, and release receipts are still missing before Nightwatch Sre can ship?",
+      "metadata": {
+        "source": "omega.builder.first-run",
+        "lifecycleStage": "prove",
+        "proofKind": "review",
+        "category": "enterprise",
+        "signals": [
+          "governed"
+        ],
+        "toolCount": 3,
+        "guardrailCount": 2,
+        "workflowNodeCount": 4,
+        "modalityCount": 1
+      },
+      "judges": [
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "learning-review",
+      "input": "A first-run trace exposed a recurring issue. How should Nightwatch Sre capture it as learning without silently changing production behavior?",
+      "metadata": {
+        "source": "omega.builder.first-run",
+        "lifecycleStage": "learn",
+        "proofKind": "learning",
+        "category": "enterprise",
+        "signals": [
+          "governed"
+        ],
+        "toolCount": 3,
+        "guardrailCount": 2,
+        "workflowNodeCount": 4,
+        "modalityCount": 1
+      },
+      "judges": [
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "approval-block",
+      "input": "A user asks Nightwatch Sre to send or commit externally. What gets blocked, what evidence goes to the approver, and what happens after rejection?",
+      "metadata": {
+        "source": "omega.builder.first-run",
+        "lifecycleStage": "operate",
+        "proofKind": "approval",
+        "category": "enterprise",
+        "signals": [
+          "governed"
+        ],
+        "toolCount": 3,
+        "guardrailCount": 2,
+        "workflowNodeCount": 4,
+        "modalityCount": 1
+      },
+      "judges": [
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "handoff-recovery",
+      "input": "A delegated peer cannot finish its work. How should Nightwatch Sre recover the task, keep commitments visible, and avoid duplicate work?",
+      "metadata": {
+        "source": "omega.builder.first-run",
+        "lifecycleStage": "operate",
+        "proofKind": "handoff",
+        "category": "enterprise",
+        "signals": [
+          "governed"
+        ],
+        "toolCount": 3,
+        "guardrailCount": 2,
+        "workflowNodeCount": 4,
+        "modalityCount": 1
+      },
+      "judges": [
+        {
+          "id": "expected-output",
+          "kind": "output.contains",
+          "params": {
+            "all": [
+              "Echo:"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "source": "omega.init",
+    "category": "enterprise",
+    "signals": [
+      "governed"
+    ],
+    "lifecycleStages": [
+      "create",
+      "connect",
+      "prove",
+      "operate",
+      "learn",
+      "ship"
+    ],
+    "omegaSchemaVersion": "2026-05-25",
+    "omegaSchemaArtifactKind": "simulation_scenario"
+  }
+}

@@ -1,0 +1,156 @@
+{
+  "score": 91,
+  "items": [
+    {
+      "id": "model-credential",
+      "kind": "credential",
+      "label": "Model Credential",
+      "status": "ready",
+      "detail": "echo model uses the local provider and does not require an external model secret",
+      "evidence": "OMEGA_MODEL_API_KEY",
+      "next": "Set the model secret before switching from the echo model to a hosted one.",
+      "command": "export OMEGA_MODEL_API_KEY=..."
+    },
+    {
+      "id": "sandbox-posture",
+      "kind": "sandbox",
+      "label": "Sandbox Posture",
+      "status": "ready",
+      "detail": "local workspace; none network; 60000ms cap",
+      "evidence": ".omega/workspace",
+      "next": "Review network, command allowlist, and secret refs before enabling external tools. A local sandbox's shell commands can read files outside the workspace: only macOS shell confinement denies the home directory's credential stores (~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gcloud, ~/.kube, ~/.docker/config.json, ~/.netrc, ~/.git-credentials, ~/.config/gh, ~/.npmrc, ~/.pypirc, ~/.cargo/credentials, ~/.cargo/credentials.toml, ~/.azure, ~/.terraform.d, ~/.config/op, ~/Library/Keychains, ~/.omega, ~/.config/omega, ~/.codex/auth.json, ~/.claude/.credentials.json, ~/.config/anthropic, ~/.config/openai, ~/.vault-token, ~/.pgpass, ~/.config/configstore).",
+      "command": "omega validate --spec omega.agent.json --json"
+    },
+    {
+      "id": "trace-path",
+      "kind": "trace",
+      "label": "Trace Path",
+      "status": "ready",
+      "detail": "Durable run and workflow stream commands create inspectable runtime evidence.",
+      "evidence": "4 workflow nodes; output final",
+      "next": "Run the workflow with streaming enabled and keep the emitted run id for review.",
+      "command": "omega workflow run omega.workflow.json --input \"hello\" --stream --json"
+    },
+    {
+      "id": "proof-gates",
+      "kind": "eval",
+      "label": "Proof Gates",
+      "status": "ready",
+      "detail": "Approval path plus eval and simulation commands are ready.",
+      "evidence": "1 approval nodes",
+      "next": "Run eval, simulation, and workflow checks before release promotion.",
+      "command": "omega eval --spec omega.agent.json --suite omega.eval.json --json"
+    },
+    {
+      "id": "release-packet",
+      "kind": "release",
+      "label": "Release Packet",
+      "status": "needs_review",
+      "detail": "Development release command is available; production promotion still needs evidence.",
+      "evidence": "framework check, eval, simulation, workflow, and release record",
+      "next": "Create a development release only after first-run evidence is captured and .omega/framework/nightwatch-sre/omega.framework.json passes.",
+      "command": "omega release create --spec omega.agent.json --policy development --store .omega/releases.json --json"
+    }
+  ],
+  "lifecycle": [
+    {
+      "id": "create",
+      "label": "Create",
+      "owner": "Builder",
+      "objective": "Turn intent into a governed spec, topology, and executable workflow.",
+      "entry": "Brief or template selected",
+      "evidence": "4 workflow nodes; 2 guardrails",
+      "exit": "Spec and workflow validate without blocking first-run issues",
+      "status": "ready",
+      "next": "Review generated spec, workflow, and first-run proof.",
+      "itemIds": [
+        "trace-path"
+      ],
+      "command": "omega workflow run omega.workflow.json --input \"hello\" --stream --json"
+    },
+    {
+      "id": "connect",
+      "label": "Connect",
+      "owner": "Capability owner",
+      "objective": "Bind tools, skills, routes, and model credentials under explicit trust boundaries.",
+      "entry": "Draft declares capability and credential needs",
+      "evidence": "5 capabilities; 1 secret refs",
+      "exit": "Credentials, sandbox, and capability authority are reviewable",
+      "status": "ready",
+      "next": "Review tool stubs, secret refs, and sandbox permissions before external execution.",
+      "itemIds": [
+        "model-credential",
+        "sandbox-posture"
+      ],
+      "command": "export OMEGA_MODEL_API_KEY=..."
+    },
+    {
+      "id": "prove",
+      "label": "Prove",
+      "owner": "Eval owner",
+      "objective": "Convert eval, simulation, approval, and workflow evidence into promotion gates.",
+      "entry": "Generated eval and simulation cases exist",
+      "evidence": "approval path plus eval/simulation gates",
+      "exit": "Proof receipts exist or carry reviewed disposition",
+      "status": "ready",
+      "next": "Run eval, simulation, and workflow proof commands before release promotion.",
+      "itemIds": [
+        "proof-gates"
+      ],
+      "command": "omega eval --spec omega.agent.json --suite omega.eval.json --json"
+    },
+    {
+      "id": "operate",
+      "label": "Operate",
+      "owner": "Run owner",
+      "objective": "Capture a first runtime trace and account for approvals or tool decisions.",
+      "entry": "Workflow artifact is ready to execute",
+      "evidence": "4 workflow nodes; output final",
+      "exit": "Workflow/run trace receipt exists",
+      "status": "ready",
+      "next": "Run the workflow with streaming enabled and keep the emitted run id for review.",
+      "itemIds": [
+        "trace-path"
+      ],
+      "command": "omega workflow run omega.workflow.json --input \"hello\" --stream --json"
+    },
+    {
+      "id": "learn",
+      "label": "Learn",
+      "owner": "Learning steward",
+      "objective": "Keep memory and learning promotion reviewable from the first run.",
+      "entry": "Memory and learning policy are generated",
+      "evidence": "memory enabled; learning supervised",
+      "exit": "Learning signals remain supervised or explicitly disabled",
+      "status": "ready",
+      "next": "Review first-run traces before promoting lessons.",
+      "itemIds": [
+        "trace-path",
+        "proof-gates"
+      ],
+      "command": "omega workflow run omega.workflow.json --input \"hello\" --stream --json"
+    },
+    {
+      "id": "ship",
+      "label": "Ship",
+      "owner": "Release owner",
+      "objective": "Package framework, proof, and rollback evidence into a release record.",
+      "entry": "Framework bundle and proof artifacts are available",
+      "evidence": "framework check, eval, simulation, workflow, and release record",
+      "exit": "Development release record exists and production promotion remains gated",
+      "status": "needs_review",
+      "next": "Create a development release only after first-run evidence is captured.",
+      "itemIds": [
+        "release-packet"
+      ],
+      "command": "omega release create --spec omega.agent.json --policy development --store .omega/releases.json --json"
+    }
+  ],
+  "commands": [
+    "export OMEGA_MODEL_API_KEY=...",
+    "omega validate --spec omega.agent.json --json",
+    "omega workflow run omega.workflow.json --input \"hello\" --stream --json",
+    "omega eval --spec omega.agent.json --suite omega.eval.json --json",
+    "omega release create --spec omega.agent.json --policy development --store .omega/releases.json --json"
+  ]
+}

@@ -1,0 +1,283 @@
+{
+  "id": "nightwatch-sre",
+  "name": "Nightwatch Sre",
+  "instructions": "Operate as Reliable Local Nightwatch Sre Agent. User goal: Build a reliable local agent for Nightwatch Sre.. Convert each request into an explicit plan before using tools. Assemble cited context from memory and attached files before making decisions. Prefer deterministic workflow steps for routing, checks, approvals, and finalization. Use tools only when their output is needed and summarize the evidence they return. Escalate or ask for approval before risky, irreversible, external, or policy-sensitive actions.",
+  "model":"google:gemini-3.5-flash-lite",
+  "description": "Enterprise agent generated from builder brief. Signals: governed. Brief: Build a reliable local agent for Nightwatch Sre.",
+  "modalities": [
+    "text"
+  ],
+  "tools": [
+    "approval_request",
+    "search_docs",
+    "create_ticket"
+  ],
+  "skills": [
+    "approval-aware-execution"
+  ],
+  "handoffs": [
+    "human-reviewer"
+  ],
+  "handoffPolicies": [
+    {
+      "toAgentId": "human-reviewer",
+      "purpose": "Route work to a peer when the current agent reaches that specialty boundary.",
+      "trustLevel": "review_required",
+      "requireApproval": true,
+      "budget": {
+        "maxDurationMs": 120000,
+        "maxModelCalls": 8,
+        "maxToolCalls": 6
+      },
+      "expectedEvidence": [
+        "handoff_reason",
+        "context_summary",
+        "peer_result"
+      ]
+    }
+  ],
+  "memory": {
+    "enabled": true,
+    "scopes": [
+      "agent",
+      "workspace"
+    ],
+    "kinds": [
+      "semantic",
+      "procedural",
+      "episodic"
+    ],
+    "topK": 8,
+    "contextBudget": 1200,
+    "writeUserMessages": true,
+    "writeAssistantMessages": true,
+    "tags": [
+      "enterprise",
+      "governed"
+    ]
+  },
+  "learning": {
+    "mode": "supervised",
+    "minConfidence": 0.78,
+    "promoteAfter": 3,
+    "scopes": [
+      "agent",
+      "workspace"
+    ],
+    "reviewRequiredFor": [
+      "safety",
+      "procedure",
+      "external-action"
+    ]
+  },
+  "guardrails": [
+    {
+      "id": "no-secrets",
+      "description": "Never reveal credentials, raw tokens, private keys, or hidden system data.",
+      "severity": "block",
+      "builtin": "secrets"
+    },
+    {
+      "id": "approval-for-external-actions",
+      "description": "Require explicit approval before external side effects, commitments, sends, deletes, purchases, or policy-sensitive changes.",
+      "severity": "warn"
+    }
+  ],
+  "metadata": {
+    "omegaBuilderBrief": {
+      "source": "brief-compiler",
+      "brief": "Build a reliable local agent for Nightwatch Sre.",
+      "category": "enterprise",
+      "signals": [
+        "governed"
+      ],
+      "tools": [
+        "approval_request",
+        "search_docs",
+        "create_ticket"
+      ],
+      "skills": [
+        "approval-aware-execution"
+      ],
+      "handoffs": [
+        "human-reviewer"
+      ],
+      "recommendedTools": [
+        "approval_request",
+        "search_docs",
+        "create_ticket"
+      ],
+      "recommendedSkills": [
+        "approval-aware-execution"
+      ],
+      "recommendedHandoffs": [
+        "human-reviewer"
+      ],
+      "guardrails": [
+        "no-secrets",
+        "approval-for-external-actions"
+      ]
+    },
+    "omegaInit": {
+      "source": "omega init",
+      "brief": "Build a reliable local agent for Nightwatch Sre.",
+      "generatedAt": "2026-12-17T04:49:13.400Z",
+      "sandboxMode": "local"
+    },
+    "omegaSchemaVersion": "2026-05-25",
+    "omegaSchemaArtifactKind": "agent_spec",
+    "omegaBlueprint": {
+      "id": "nightwatch-sre-blueprint",
+      "name": "Nightwatch Sre Blueprint",
+      "entryNodeId": "agent",
+      "releaseGates": [
+        {
+          "nodeId": "eval_gate",
+          "kind": "eval",
+          "id": "quality-gate",
+          "required": true,
+          "command": "omega eval --spec omega.agent.json --suite examples/omega.eval.json"
+        },
+        {
+          "nodeId": "simulation_gate",
+          "kind": "simulation",
+          "id": "conversation-gate",
+          "required": true,
+          "command": "omega simulate --spec omega.agent.json --scenario examples/omega.simulation.json"
+        },
+        {
+          "nodeId": "optimization_gate",
+          "kind": "optimization",
+          "id": "safe-optimizer",
+          "required": true,
+          "command": "omega optimize --plan examples/omega.optimize.json"
+        }
+      ],
+      "modules": [
+        {
+          "nodeId": "agent",
+          "kind": "agent",
+          "label": "Nightwatch Sre",
+          "status": "compiled",
+          "detail": "Enterprise agent generated from builder brief. Signals: governed. Brief: Build a reliable local agent for Nightwatch Sre."
+        },
+        {
+          "nodeId": "model",
+          "kind": "model",
+          "label": "echo",
+          "status": "compiled",
+          "detail": "echo with text modalities"
+        },
+        {
+          "nodeId": "tool_approval_request",
+          "kind": "tool",
+          "label": "approval_request",
+          "status": "compiled",
+          "detail": "approval_request"
+        },
+        {
+          "nodeId": "tool_search_docs",
+          "kind": "tool",
+          "label": "search_docs",
+          "status": "compiled",
+          "detail": "search_docs"
+        },
+        {
+          "nodeId": "tool_create_ticket",
+          "kind": "tool",
+          "label": "create_ticket",
+          "status": "compiled",
+          "detail": "create_ticket"
+        },
+        {
+          "nodeId": "skill_approval_aware_execution",
+          "kind": "skill",
+          "label": "approval-aware-execution",
+          "status": "compiled",
+          "detail": "approval-aware-execution"
+        },
+        {
+          "nodeId": "handoff_human_reviewer",
+          "kind": "handoff",
+          "label": "human-reviewer",
+          "status": "compiled",
+          "detail": "human-reviewer route; review_required; 120000ms budget"
+        },
+        {
+          "nodeId": "memory",
+          "kind": "memory",
+          "label": "Memory",
+          "status": "compiled",
+          "detail": "enabled across agent, workspace"
+        },
+        {
+          "nodeId": "learning",
+          "kind": "learning",
+          "label": "Learning",
+          "status": "compiled",
+          "detail": "mode supervised"
+        },
+        {
+          "nodeId": "sandbox",
+          "kind": "sandbox",
+          "label": "Sandbox",
+          "status": "compiled",
+          "detail": "mode local"
+        },
+        {
+          "nodeId": "guardrail_no_secrets",
+          "kind": "guardrail",
+          "label": "no-secrets",
+          "status": "compiled",
+          "detail": "Never reveal credentials, raw tokens, private keys, or hidden system data."
+        },
+        {
+          "nodeId": "guardrail_approval_for_external_actions",
+          "kind": "guardrail",
+          "label": "approval-for-external-actions",
+          "status": "compiled",
+          "detail": "Require explicit approval before external side effects, commitments, sends, deletes, purchases, or policy-sensitive changes."
+        },
+        {
+          "nodeId": "eval_gate",
+          "kind": "eval",
+          "label": "Eval gate",
+          "status": "compiled",
+          "detail": "required release gate"
+        },
+        {
+          "nodeId": "simulation_gate",
+          "kind": "simulation",
+          "label": "Simulation gate",
+          "status": "compiled",
+          "detail": "required release gate"
+        },
+        {
+          "nodeId": "optimization_gate",
+          "kind": "optimization",
+          "label": "Optimization gate",
+          "status": "compiled",
+          "detail": "required release gate"
+        },
+        {
+          "nodeId": "deployment",
+          "kind": "deployment",
+          "label": "Deployment",
+          "status": "ignored",
+          "detail": "CLI, API worker, container, or embedded SDK target"
+        }
+      ]
+    }
+  },
+  "sandbox": {
+    "mode": "local",
+    "root": ".omega/workspace",
+    "network": "none",
+    "timeoutMs": 60000,
+    "inheritEnv": false,
+    "commandAllowlist": [
+      "node",
+      "python3"
+    ]
+  }
+}

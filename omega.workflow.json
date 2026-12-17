@@ -1,0 +1,203 @@
+{
+  "id": "nightwatch-sre-workflow",
+  "name": "Nightwatch Sre Workflow",
+  "description": "Enterprise agent generated from builder brief. Signals: governed. Brief: Build a reliable local agent for Nightwatch Sre.",
+  "entryNodeIds": [
+    "input"
+  ],
+  "outputNodeId": "final",
+  "nodes": [
+    {
+      "id": "input",
+      "kind": "input",
+      "label": "User input",
+      "description": "Initial request or multimodal turn."
+    },
+    {
+      "id": "agent",
+      "kind": "agent",
+      "label": "Nightwatch Sre",
+      "description": "Enterprise agent generated from builder brief. Signals: governed. Brief: Build a reliable local agent for Nightwatch Sre.",
+      "config": {
+        "agent": {
+          "id": "nightwatch-sre",
+          "name": "Nightwatch Sre",
+          "instructions": "Operate as Reliable Local Nightwatch Sre Agent. User goal: Build a reliable local agent for Nightwatch Sre.. Convert each request into an explicit plan before using tools. Assemble cited context from memory and attached files before making decisions. Prefer deterministic workflow steps for routing, checks, approvals, and finalization. Use tools only when their output is needed and summarize the evidence they return. Escalate or ask for approval before risky, irreversible, external, or policy-sensitive actions.",
+          "model": "echo",
+          "description": "Enterprise agent generated from builder brief. Signals: governed. Brief: Build a reliable local agent for Nightwatch Sre.",
+          "modalities": [
+            "text"
+          ],
+          "memory": {
+            "enabled": true,
+            "scopes": [
+              "agent",
+              "workspace"
+            ],
+            "kinds": [
+              "semantic",
+              "procedural",
+              "episodic"
+            ],
+            "topK": 8,
+            "contextBudget": 1200,
+            "writeUserMessages": true,
+            "writeAssistantMessages": true,
+            "tags": [
+              "enterprise",
+              "governed"
+            ]
+          },
+          "learning": {
+            "mode": "supervised",
+            "minConfidence": 0.78,
+            "promoteAfter": 3,
+            "scopes": [
+              "agent",
+              "workspace"
+            ],
+            "reviewRequiredFor": [
+              "safety",
+              "procedure",
+              "external-action"
+            ]
+          },
+          "sandbox": {
+            "mode": "local",
+            "root": ".omega/workspace",
+            "network": "none",
+            "timeoutMs": 60000,
+            "inheritEnv": false,
+            "commandAllowlist": [
+              "node",
+              "python3"
+            ]
+          },
+          "guardrails": [
+            {
+              "id": "no-secrets",
+              "description": "Never reveal credentials, raw tokens, private keys, or hidden system data.",
+              "severity": "block",
+              "builtin": "secrets"
+            },
+            {
+              "id": "approval-for-external-actions",
+              "description": "Require explicit approval before external side effects, commitments, sends, deletes, purchases, or policy-sensitive changes.",
+              "severity": "warn"
+            }
+          ],
+          "metadata": {
+            "omegaBuilderBrief": {
+              "source": "brief-compiler",
+              "brief": "Build a reliable local agent for Nightwatch Sre.",
+              "category": "enterprise",
+              "signals": [
+                "governed"
+              ],
+              "tools": [
+                "approval_request",
+                "search_docs",
+                "create_ticket"
+              ],
+              "skills": [
+                "approval-aware-execution"
+              ],
+              "handoffs": [
+                "human-reviewer"
+              ],
+              "recommendedTools": [
+                "approval_request",
+                "search_docs",
+                "create_ticket"
+              ],
+              "recommendedSkills": [
+                "approval-aware-execution"
+              ],
+              "recommendedHandoffs": [
+                "human-reviewer"
+              ],
+              "guardrails": [
+                "no-secrets",
+                "approval-for-external-actions"
+              ]
+            },
+            "omegaInit": {
+              "source": "omega init",
+              "brief": "Build a reliable local agent for Nightwatch Sre.",
+              "generatedAt": "2026-12-17T04:49:13.400Z",
+              "sandboxMode": "local"
+            },
+            "omegaSchemaVersion": "2026-05-25",
+            "omegaSchemaArtifactKind": "agent_spec"
+          },
+          "tools": [
+            "approval_request",
+            "search_docs",
+            "create_ticket"
+          ],
+          "skills": [
+            "approval-aware-execution"
+          ],
+          "handoffs": [
+            "human-reviewer"
+          ]
+        }
+      }
+    },
+    {
+      "id": "approval",
+      "kind": "approval",
+      "label": "Policy approval",
+      "description": "Human or policy gate before final output reaches production.",
+      "config": {
+        "approvalId": "policy-approval",
+        "reason": "Review the draft before external action or publication.",
+        "required": true
+      }
+    },
+    {
+      "id": "final",
+      "kind": "output",
+      "label": "Final output",
+      "description": "Stable workflow result returned to callers.",
+      "config": {
+        "inputFrom": "nodes.agent"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "input-agent",
+      "source": "input",
+      "target": "agent",
+      "kind": "next"
+    },
+    {
+      "id": "agent-approval",
+      "source": "agent",
+      "target": "approval",
+      "kind": "next"
+    },
+    {
+      "id": "approval-final",
+      "source": "approval",
+      "target": "final",
+      "kind": "next"
+    }
+  ],
+  "metadata": {
+    "source": "omega-init",
+    "agentId": "nightwatch-sre",
+    "modalities": [
+      "text"
+    ],
+    "tools": [],
+    "skills": [],
+    "handoffs": [],
+    "briefSignals": [
+      "governed"
+    ],
+    "omegaSchemaVersion": "2026-05-25",
+    "omegaSchemaArtifactKind": "workflow"
+  }
+}

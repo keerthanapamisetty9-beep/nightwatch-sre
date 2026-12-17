@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "availableSecrets": [],
+  "receipts": {
+    "workflowRun": false,
+    "evalResult": false,
+    "simulationResult": false,
+    "release": false
+  },
+  "notes": [
+    "Store receipt refs only; never store secret values here.",
+    "Set availableSecrets to env var names only after credential availability is verified.",
+    "Receipts may be booleans, string refs, or objects with status/ref/evidenceRefs."
+  ]
+}
