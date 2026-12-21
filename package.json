@@ -4,12 +4,27 @@
   "type": "module",
   "scripts": {
     "start": "tsx quickstart.ts",
+    "monitor": "tsx quickstart.ts",
+    "plan": "tsx tirion-worker.ts",
+    "investigate": "tsx investigate.ts",
+    "code-patch": "tsx sonar-coding.ts",
+    "approve": "tsx approve-cli.ts",
+    "app": "tsx app/server.ts",
+    "test:app": "tsx --test app/app.test.ts app/investigator.test.ts app/demo-fixture.test.ts app/demo-deployment.test.ts app/autopilot.test.ts",
+    "test:approvals": "tsx --test approvals.test.ts isolation.test.ts approve-cli.test.ts",
+    "test:investigate": "tsx --test investigate.test.ts",
+    "test:coding": "tsx --test --test-concurrency=1 tirion-coding-worker.test.ts sonar-coding.test.ts patch-validation.test.ts validation-environment.test.ts isolated-runner.test.ts isolated-runner-driver.test.ts utm-adapter.test.ts",
+    "test:git-integration": "NIGHTWATCH_GIT_INTEGRATION_TESTS=1 tsx --test investigate.git.test.ts",
+    "test:live": "NIGHTWATCH_LIVE_TESTS=1 tsx --test isolation.live.test.ts",
     "typecheck": "tsc --noEmit",
     "validate": "omega validate --spec omega.agent.json --json",
     "workflow": "omega workflow run omega.workflow.json --input \"hello\" --json",
     "framework": "omega framework check .omega/framework/*/omega.framework.json --json",
     "check:scaffold": "tsx scripts/check-scaffold.ts",
-    "prepack": "npm run check:scaffold"
+    "prepack": "npm run check:scaffold",
+    "validate-patch": "tsx patch-validation-tool.ts",
+    "verify:validation-environment": "tsx scripts/verify-validation-environment.ts",
+    "check:isolated-runner": "tsx scripts/check-isolated-runner.ts"
   },
   "dependencies": {
     "@future-agi/omega-core": "^1.4.2",

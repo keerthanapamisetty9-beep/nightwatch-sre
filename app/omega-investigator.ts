@@ -1,0 +1,162 @@
+import {
+  createProviderFromModel,
+  FileTraceSink,
+  OmegaRuntime,
+  ProviderRegistry,
+  SkillRegistry,
+  ToolRegistry,
+  type ModelProvider,
+} from "@future-agi/omega-core";
+import { mkdir, writeFile } from "node:fs/promises";
+import { containsSecret } from "../credentials.js";
+import { runsDir, runsPath } from "../run-paths.js";
+import { buildIncidentInvestigatorSpec, parseOmegaFindings } from "./agents/incident-investigator.js";
+import { createInvestigationTools, type TirionSpecialistRunner } from "./agents/investigation-tools.js";
+import { settleBy } from "./deadline.js";
+import type { OmegaAnalysis, TirionAnalysis, UnavailableEvidence } from "./domain.js";
+import { scrubText } from "./scrub.js";
+import type { NightWatchStore } from "./store.js";
+import type { TargetDeps } from "./targets.js";
+
+export interface OmegaInvestigatorOptions extends TargetDeps {
+  /** Injected model provider (tests); its id must match `model`. Without it, the hosted model from omega.agent.json is used. */
+  readonly provider?: ModelProvider;
+  readonly model?: string;
+  readonly runTirion?: TirionSpecialistRunner;
+  readonly maxTurns?: number;
+  readonly env?: NodeJS.ProcessEnv;
+  /** Aborts the run (the investigation deadline); the run then fails with the signal's reason. */
+  readonly signal?: AbortSignal;
+  /** Per-call bound for the read-only data tools; the Tirion tool keeps its own longer bound. */
+  readonly toolTimeoutMs?: number;
+}
+
+/** Default per-call bound for the six read-only data tools. */
+export const DATA_TOOL_TIMEOUT_MS = 30_000;
+
+export interface OmegaInvestigationResult {
+  readonly analysis: OmegaAnalysis;
+  readonly tirion: TirionAnalysis | null;
+  readonly unavailableEvidence: UnavailableEvidence[];
+}
+
+/** An investigation that did not produce validated findings; carries whatever Tirion did so it is still recorded. */
+export class OmegaInvestigationError extends Error {
+  constructor(
+    message: string,
+    readonly tirion: TirionAnalysis | null,
+    readonly unavailableEvidence: UnavailableEvidence[],
+  ) {
+    super(message);
+  }
+}
+
+function contentText(content: string | readonly { type?: string; text?: string }[]): string {
+  if (typeof content === "string") return content;
+  return content.map((part) => (typeof part.text === "string" ? part.text : "")).join("");
+}
+
+function assertHostedModelCredentials(model: string, env: NodeJS.ProcessEnv): void {
+  if (model === "echo") throw new Error("Refusing to investigate with the echo model. Configure a hosted model.");
+  if (model.startsWith("google:")) {
+    const present = [env.GEMINI_API_KEY, env.GOOGLE_API_KEY].some((value) => typeof value === "string" && value.trim().length > 0);
+    if (!present) throw new Error("Omega model credentials are not configured: set GEMINI_API_KEY or GOOGLE_API_KEY on the server.");
+  }
+}
+
+export async function runOmegaInvestigation(
+  store: NightWatchStore,
+  incidentId: string,
+  options: OmegaInvestigatorOptions = {},
+): Promise<OmegaInvestigationResult> {
+  const agent = buildIncidentInvestigatorSpec(options.model ? { model: options.model } : {});
+  if (!options.provider) assertHostedModelCredentials(agent.model, options.env ?? process.env);
+  const incident = store.read().incidents.find((entry) => entry.id === incidentId);
+  if (!incident) throw new Error(`Incident ${incidentId} not found.`);
+
+  const { tools, state } = createInvestigationTools({
+    store,
+    incidentId,
+    ...(options.runTirion ? { runTirion: options.runTirion } : {}),
+    ...(options.ensureDemoRepo ? { ensureDemoRepo: options.ensureDemoRepo } : {}),
+  });
+  const fail = (message: string): never => {
+    throw new OmegaInvestigationError(scrubText(message), state.tirion, [...state.unavailable]);
+  };
+
+  await mkdir(runsDir(), { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const tracePath = runsPath(`${stamp}-${incidentId}-omega-investigation-trace.json`);
+  const evidencePath = runsPath(`${stamp}-${incidentId}-omega-investigation.json`);
+  const registry = new ToolRegistry();
+  for (const definition of tools) registry.register(definition);
+  const runtime = new OmegaRuntime({
+    providers: new ProviderRegistry().register(options.provider ?? createProviderFromModel(agent.model)),
+    tools: registry,
+    skills: new SkillRegistry(),
+    trace: new FileTraceSink(tracePath),
+    maxTurns: options.maxTurns ?? 12,
+    toolTimeoutMs: options.toolTimeoutMs ?? DATA_TOOL_TIMEOUT_MS,
+  });
+
+  const { signal } = options;
+  const abortReason = (): string => {
+    const reason: unknown = signal?.reason;
+    return reason instanceof Error ? reason.message : "Investigation was cancelled.";
+  };
+  if (signal?.aborted) fail(abortReason());
+
+  let output;
+  try {
+    output = await settleBy(runtime.run(
+      agent,
+      {
+        input: [
+          `Investigate incident ${incidentId}${incident.isDemo ? " (DEMO DATA generated by the NightWatch demo generator)" : ""}.`,
+          "Use the tools to gather evidence, decide whether code-level analysis by Tirion is warranted, and return the findings JSON.",
+        ].join(" "),
+        sessionId: `nightwatch-investigation-${incidentId}`,
+        userId: "nightwatch-operator",
+        workspaceId: "nightwatch-local",
+      },
+      { initialToolChoice: "required", ...(signal ? { signal } : {}) },
+    ), signal);
+  } catch (error) {
+    if (signal?.aborted) return fail(abortReason());
+    return fail(`Omega run failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (signal?.aborted) fail(abortReason());
+  if (output.stopReason) fail(`Omega stopped before a complete answer (${output.stopReason}).`);
+
+  let findings;
+  try {
+    findings = parseOmegaFindings(contentText(output.content as string), {
+      knownEvidenceIds: state.evidenceIds,
+      tirionCalled: state.tirionCalls > 0,
+    });
+  } catch (error) {
+    return fail(`Omega findings failed validation: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const unavailable = [...state.unavailable];
+  for (const entry of findings.unavailableEvidence) {
+    if (!unavailable.some((known) => known.kind === entry.kind)) unavailable.push({ kind: scrubText(entry.kind), reason: scrubText(entry.reason), source: "model" });
+  }
+  const analysis: OmegaAnalysis = {
+    runId: output.id,
+    traceId: output.traceId,
+    model: agent.model,
+    summary: scrubText(findings.summary),
+    hypotheses: findings.hypotheses.map((entry) => ({ ...entry, statement: scrubText(entry.statement) })),
+    recommendations: findings.recommendations.map((entry) => ({ action: scrubText(entry.action), requiresHumanApproval: true })),
+    validationSteps: findings.validationSteps.map(scrubText),
+    toolsCalled: [...state.toolsCalled],
+    evidenceIds: [...state.evidenceIds],
+    codeInvestigation: { requested: findings.codeInvestigation.requested, reason: scrubText(findings.codeInvestigation.reason) },
+    evidencePath: null,
+  };
+  const body = `${JSON.stringify({ incidentId, isDemo: incident.isDemo, planOnly: true, applyAuthorized: false, analysis, tirion: state.tirion, unavailableEvidence: unavailable }, null, 2)}\n`;
+  if (containsSecret(body)) fail("Refusing to record Omega findings: a credential value was detected.");
+  await writeFile(evidencePath, body, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  return { analysis: { ...analysis, evidencePath: scrubText(evidencePath) }, tirion: state.tirion, unavailableEvidence: unavailable };
+}
