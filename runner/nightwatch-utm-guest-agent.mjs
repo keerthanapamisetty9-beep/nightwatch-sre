@@ -262,7 +262,7 @@ export async function runGuestAgent(options) {
   let token = null;
   let leaseProblem = null;
   let isolation = { ok: simulatedForTests, problems: simulatedForTests ? [] : ["not checked yet"] };
-  let stopping = false;
+  const stop = new AbortController();
   const processed = new Set();
   const running = new Set();
 
@@ -423,8 +423,8 @@ export async function runGuestAgent(options) {
   };
 
   const shutdown = () => {
-    if (stopping) return;
-    stopping = true;
+    if (stop.signal.aborted) return;
+    stop.abort();
     // SIGTERM first so the driver's agent can stop the suite process groups it created, then SIGKILL.
     for (const pgid of running) killGroup(pgid, "SIGTERM");
     setTimeout(() => {
@@ -441,7 +441,7 @@ export async function runGuestAgent(options) {
     heartbeat();
   }, HEARTBEAT_MS);
   setInterval(checkIsolation, ISOLATION_CHECK_MS);
-  while (!stopping) {
+  while (!stop.signal.aborted) {
     const bound = token !== null;
     readLease();
     if (!bound && token !== null) heartbeat();
