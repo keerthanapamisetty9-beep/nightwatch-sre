@@ -1,33 +1,8 @@
-import { icon } from "./icons.js";
+import { iconNode } from "./icons.js";
 import { createDemoDeploymentFlow, DEMO_DEPLOYMENT_NOTICE } from "./demo-deployment.js";
+import { flag, html, mount } from "./safe-html.js";
 
-/* ---------- HTML escaping ---------- */
-
-class Raw {
-  constructor(value) {
-    this.value = value;
-  }
-  toString() {
-    return this.value;
-  }
-}
-const raw = (value) => new Raw(value);
-const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-function esc(value) {
-  if (value instanceof Raw) return value.value;
-  if (Array.isArray(value)) return value.map(esc).join("");
-  if (value === null || value === undefined || value === false) return "";
-  return String(value).replace(/[&<>"']/g, (char) => ESCAPES[char]);
-}
-function html(strings, ...values) {
-  let out = "";
-  strings.forEach((part, index) => {
-    out += part;
-    if (index < values.length) out += esc(values[index]);
-  });
-  return raw(out);
-}
-const ic = (name, size) => raw(icon(name, size));
+const ic = (name, size) => iconNode(name, size);
 
 /* ---------- API ---------- */
 
@@ -99,7 +74,7 @@ function toast(message, kind = "info") {
   const region = document.getElementById("toasts");
   const node = document.createElement("div");
   node.className = `toast ${kind}`;
-  node.innerHTML = esc(html`${ic(kind === "error" ? "circle-alert" : "check")}<span>${message}</span>`);
+  mount(node, html`${ic(kind === "error" ? "circle-alert" : "check")}<span>${message}</span>`);
   region.appendChild(node);
   setTimeout(() => node.remove(), kind === "error" ? 7000 : 4000);
 }
@@ -124,7 +99,8 @@ function parseRoute() {
 }
 
 function renderNav(route, counts = {}) {
-  document.getElementById("nav").innerHTML = esc(
+  mount(
+    document.getElementById("nav"),
     NAV.map(
       (item) => html`<a href="#/${item.route}" class="${route.name === item.route ? "active" : ""}">${ic(item.icon)}<span>${item.label}</span>${
         counts[item.route] ? html`<span class="count">${counts[item.route]}</span>` : ""
@@ -142,14 +118,14 @@ async function render() {
   const token = ++renderToken;
   renderNav(route, state.counts);
   const view = VIEWS[route.name] ?? VIEWS.overview;
-  if (!state.silent) main().innerHTML = '<div class="loading">Loading…</div>';
+  if (!state.silent) mount(main(), html`<div class="loading">Loading…</div>`);
   try {
     const content = await view(route);
     if (token !== renderToken) return;
-    main().innerHTML = esc(content);
+    mount(main(), content);
   } catch (error) {
     if (token !== renderToken) return;
-    main().innerHTML = esc(errorBanner(error));
+    mount(main(), errorBanner(error));
   }
   state.silent = false;
   clearTimeout(refreshTimer);
@@ -170,13 +146,13 @@ async function refreshChrome() {
     const [health, dash] = await Promise.all([api("/health"), api("/dashboard")]);
     state.counts = { incidents: dash.metrics.activeIncidents || 0 };
     renderNav(parseRoute(), state.counts);
-    document.getElementById("sidebar-foot").innerHTML = esc(html`
+    mount(document.getElementById("sidebar-foot"), html`
       <div>${ic("shield-check", 14)} Plan-only investigations</div>
       <div>${ic("clock", 14)} Agent investigations ${health.investigationsEnabled ? "enabled" : "disabled"}</div>
       <div>${ic("clock", 14)} Live monitoring ${health.liveMonitoringEnabled ? "enabled" : "disabled"}</div>
       <div class="faint">Server time ${fmtClock(health.time)}</div>`);
   } catch {
-    document.getElementById("sidebar-foot").innerHTML = esc(html`<div>${ic("circle-alert", 14)} API unreachable</div>`);
+    mount(document.getElementById("sidebar-foot"), html`<div>${ic("circle-alert", 14)} API unreachable</div>`);
   }
 }
 
@@ -278,7 +254,7 @@ async function incidentsView(route) {
   const { incidents } = await api(`/incidents?${query}`);
   const select = (name, options, placeholder) =>
     html`<select data-filter="${name}" aria-label="${placeholder}"><option value="">${placeholder}</option>${options.map(
-      (option) => html`<option value="${option}" ${params.get(name) === option ? raw("selected") : ""}>${label(option)}</option>`,
+      (option) => html`<option value="${option}" ${flag("selected", params.get(name) === option)}>${label(option)}</option>`,
     )}</select>`;
   return html`
     <div class="page-head"><div><h1>Incidents</h1><p>${incidents.length} incident(s) match the current filters.</p></div>
@@ -292,7 +268,7 @@ async function incidentsView(route) {
         ["newest", "Newest first"],
         ["severity", "Severity"],
         ["status", "Status"],
-      ].map(([value, text]) => html`<option value="${value}" ${(params.get("sort") ?? "newest") === value ? raw("selected") : ""}>${text}</option>`)}</select>
+      ].map(([value, text]) => html`<option value="${value}" ${flag("selected", (params.get("sort") ?? "newest") === value)}>${text}</option>`)}</select>
     </div>
     <div class="card">${incidents.length === 0 ? empty("No incidents found", "Adjust the filters, or generate a demo incident.") : html`<div class="table-wrap"><table>
       <thead><tr><th>ID</th><th>Severity</th><th>Title</th><th>Service</th><th>Source</th><th>Status</th><th>First detected</th><th>Count</th><th>Investigation</th></tr></thead>
@@ -308,7 +284,7 @@ async function incidentDetailView(route) {
       <div><h1><span class="mono">${incident.id}</span> · ${incident.title}</h1>
         <p class="actions">${sevBadge(incident.severity)} ${statusBadge(incident.status)} ${demoTag(incident.isDemo)}
           <span class="muted">${incident.source} · ${incident.category}</span></p></div>
-      <div class="actions"><button class="btn primary" data-action="investigate" data-id="${incident.id}" ${incident.investigationStatus === "running" ? raw("disabled") : ""}>${ic("search")} Investigate</button></div>
+      <div class="actions"><button class="btn primary" data-action="investigate" data-id="${incident.id}" ${flag("disabled", incident.investigationStatus === "running")}>${ic("search")} Investigate</button></div>
     </div>
     ${incident.isDemo ? html`<div class="banner demo">${ic("flask-conical")}<div><strong>Demo data.</strong> This incident was produced by the demo generator and does not reflect real telemetry.</div></div>` : ""}
     ${incident.category === "code-quality" ? html`<div class="banner">${ic("file-search")}<div><strong>Code-quality signal.</strong> This SonarCloud finding is not a production outage.</div></div>` : ""}
@@ -359,9 +335,9 @@ async function incidentDetailView(route) {
 
 function monitoringPanel(session, liveEnabled) {
   const controls = !session || ["stopped", "completed"].includes(session.status)
-    ? html`<button class="btn primary" data-action="monitor-start" ${liveEnabled ? "" : raw("disabled")}>${ic("play")} Start 6-hour session</button>`
+    ? html`<button class="btn primary" data-action="monitor-start" ${flag("disabled", !liveEnabled)}>${ic("play")} Start 6-hour session</button>`
     : html`${session.status === "running" ? html`<button class="btn" data-action="monitor-pause">${ic("pause")} Pause</button>` : ""}
-       ${["paused", "interrupted"].includes(session.status) ? html`<button class="btn primary" data-action="monitor-resume" ${liveEnabled ? "" : raw("disabled")}>${ic("play")} Resume</button>` : ""}
+       ${["paused", "interrupted"].includes(session.status) ? html`<button class="btn primary" data-action="monitor-resume" ${flag("disabled", !liveEnabled)}>${ic("play")} Resume</button>` : ""}
        <button class="btn danger" data-action="monitor-stop">${ic("square")} Stop</button>`;
   return html`<div class="card"><h2>${ic("clock")} Monitoring session <span class="card-sub actions">${controls}</span></h2>
     ${liveEnabled ? "" : html`<div class="banner">${ic("shield-check")}<div><strong>Live monitoring is disabled.</strong> Each cycle runs the existing Omega SonarCloud monitor and calls external services. Restart the server with NIGHTWATCH_ENABLE_LIVE_MONITORING=1 to allow it. Enabling agent investigations does not enable monitoring.</div></div>`}
@@ -579,7 +555,7 @@ async function investigationDetailView(route) {
         </dl></div>
         ${bulletCard("Unverified assumptions", inv.unverifiedAssumptions, "None recorded.")}
         ${bulletCard("Supporting evidence", inv.supportingEvidence, "None recorded.")}
-        ${modelDriven ? "" : bulletCard("Relevant files", inv.relevantFiles.map((file) => raw(`<span class="mono">${esc(file)}</span>`)), "None identified.")}
+        ${modelDriven ? "" : bulletCard("Relevant files", inv.relevantFiles.map((file) => html`<span class="mono">${file}</span>`), "None identified.")}
         <div class="card"><h2>Timeline</h2><ul class="timeline">${inv.timeline.map((entry) => html`<li><span class="dot investigation"></span><div><div>${entry.message}</div><div class="meta">${fmtTime(entry.at)}</div></div></li>`)}</ul></div>
       </div>
     </div>`;
@@ -603,7 +579,7 @@ async function activityView(route) {
   return html`
     <div class="page-head"><div><h1>Activity Timeline</h1><p>Every recorded alert, status change, investigation, monitoring cycle, and failure.</p></div></div>
     <div class="filters">
-      <select data-filter="category" aria-label="Category"><option value="">All categories</option>${ACTIVITY_CATEGORIES.map((category) => html`<option value="${category}" ${params.get("category") === category ? raw("selected") : ""}>${category}</option>`)}</select>
+      <select data-filter="category" aria-label="Category"><option value="">All categories</option>${ACTIVITY_CATEGORIES.map((category) => html`<option value="${category}" ${flag("selected", params.get("category") === category)}>${category}</option>`)}</select>
       <input type="search" data-filter="service" placeholder="Service ID" value="${params.get("service") ?? ""}" aria-label="Service" />
       <input type="search" data-filter="incident" placeholder="Incident ID" value="${params.get("incident") ?? ""}" aria-label="Incident" />
       <input type="date" data-filter="since" value="${params.get("since") ?? ""}" aria-label="Since" />
@@ -613,7 +589,7 @@ async function activityView(route) {
     )}</div>`;
 }
 
-/* Minimal Markdown renderer for reports produced by the server. Input is escaped before formatting. */
+/* Minimal Markdown renderer for reports produced by the server. Report text only ever becomes text nodes. */
 function renderMarkdown(markdown) {
   const PLACEHOLDER = "\u0000";
   const inline = (text) => {
@@ -622,9 +598,16 @@ function renderMarkdown(markdown) {
       stash.push(char);
       return `${PLACEHOLDER}${stash.length - 1}${PLACEHOLDER}`;
     });
-    return esc(protectedText)
-      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      .replace(new RegExp(`${PLACEHOLDER}(\\d+)${PLACEHOLDER}`, "g"), (_, index) => esc(stash[Number(index)]));
+    const restore = (segment) =>
+      segment.replace(new RegExp(`${PLACEHOLDER}(\\d+)${PLACEHOLDER}`, "g"), (_, index) => stash[Number(index)] ?? "");
+    const parts = [];
+    let last = 0;
+    for (const match of protectedText.matchAll(/\*\*(.+?)\*\*/g)) {
+      parts.push(restore(protectedText.slice(last, match.index)), html`<strong>${restore(match[1])}</strong>`);
+      last = match.index + match[0].length;
+    }
+    parts.push(restore(protectedText.slice(last)));
+    return parts;
   };
   const splitRow = (line) => {
     const cells = [];
@@ -647,28 +630,28 @@ function renderMarkdown(markdown) {
   const lines = markdown.split("\n");
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    if (line.startsWith("### ")) out.push(`<h3>${inline(line.slice(4))}</h3>`);
-    else if (line.startsWith("## ")) out.push(`<h2>${inline(line.slice(3))}</h2>`);
-    else if (line.startsWith("# ")) out.push(`<h1>${inline(line.slice(2))}</h1>`);
-    else if (line.startsWith("> ")) out.push(`<blockquote>${inline(line.slice(2))}</blockquote>`);
+    if (line.startsWith("### ")) out.push(html`<h3>${inline(line.slice(4))}</h3>`);
+    else if (line.startsWith("## ")) out.push(html`<h2>${inline(line.slice(3))}</h2>`);
+    else if (line.startsWith("# ")) out.push(html`<h1>${inline(line.slice(2))}</h1>`);
+    else if (line.startsWith("> ")) out.push(html`<blockquote>${inline(line.slice(2))}</blockquote>`);
     else if (line.startsWith("- ")) {
       const items = [];
-      while (i < lines.length && lines[i].startsWith("- ")) items.push(`<li>${inline(lines[i++].slice(2))}</li>`);
+      while (i < lines.length && lines[i].startsWith("- ")) items.push(html`<li>${inline(lines[i++].slice(2))}</li>`);
       i -= 1;
-      out.push(`<ul class="list">${items.join("")}</ul>`);
+      out.push(html`<ul class="list">${items}</ul>`);
     } else if (line.startsWith("| ")) {
       const rows = [];
       while (i < lines.length && lines[i].startsWith("| ")) rows.push(lines[i++]);
       i -= 1;
       const [header, , ...body] = rows;
       out.push(
-        `<div class="table-wrap"><table><thead><tr>${splitRow(header).map((cell) => `<th>${inline(cell)}</th>`).join("")}</tr></thead><tbody>${body
-          .map((row) => `<tr>${splitRow(row).map((cell) => `<td>${inline(cell)}</td>`).join("")}</tr>`)
-          .join("")}</tbody></table></div>`,
+        html`<div class="table-wrap"><table><thead><tr>${splitRow(header).map((cell) => html`<th>${inline(cell)}</th>`)}</tr></thead><tbody>${body.map(
+          (row) => html`<tr>${splitRow(row).map((cell) => html`<td>${inline(cell)}</td>`)}</tr>`,
+        )}</tbody></table></div>`,
       );
-    } else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+    } else if (line.trim()) out.push(html`<p>${inline(line)}</p>`);
   }
-  return raw(out.join(""));
+  return out;
 }
 
 async function reportsView(route) {
@@ -905,7 +888,7 @@ window.addEventListener("hashchange", () => {
   main().focus();
 });
 
-document.getElementById("brand-mark").innerHTML = icon("moon", 18);
+mount(document.getElementById("brand-mark"), ic("moon", 18));
 void render();
 void refreshChrome();
 setInterval(refreshChrome, 30000);

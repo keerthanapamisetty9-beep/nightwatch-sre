@@ -43,6 +43,22 @@ const PATHS = {
 };
 
 export function icon(name, size = 16) {
-  const body = PATHS[name] ?? PATHS["circle-alert"];
-  return `<svg class="icon" xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const body = Object.hasOwn(PATHS, name) ? PATHS[name] : PATHS["circle-alert"];
+  const px = Number.isFinite(size) && size > 0 ? size : 16;
+  return `<svg class="icon" xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+const iconNodes = new Map();
+
+/** The icon as an SVG element, parsed only from the constant path table above. Callers insert copies. */
+export function iconNode(name, size = 16, doc = globalThis.document) {
+  const key = `${Object.hasOwn(PATHS, name) ? name : "circle-alert"}:${size}`;
+  let node = iconNodes.get(key);
+  if (!node || node.ownerDocument !== doc) {
+    const template = doc.createElement("template");
+    template.innerHTML = icon(name, size);
+    node = template.content.firstElementChild;
+    iconNodes.set(key, node);
+  }
+  return node;
 }
