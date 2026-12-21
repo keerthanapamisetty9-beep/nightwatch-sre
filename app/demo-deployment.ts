@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "../compare.js";
 import { fixedCheckoutDeploymentEvidence } from "./demo-evidence.js";
 import { DEMO_TARGET_REPOSITORY, DEMO_TARGET_REVISIONS, DEMO_TARGET_VERSIONS, DEMO_TARGET_SERVICE } from "./demo-target.js";
 import type { EvidenceItem, StoreData } from "./domain.js";
@@ -81,7 +82,7 @@ function validate(body: unknown): string | null {
   if (body === null || typeof body !== "object" || Array.isArray(body)) return "request body must be a JSON object";
   const request = body as Record<string, unknown>;
   const unexpected = Object.keys(request).filter((key) => !ALLOWED_FIELDS.has(key));
-  if (unexpected.length > 0) return `unexpected field(s): ${unexpected.sort().join(", ")}`;
+  if (unexpected.length > 0) return `unexpected field(s): ${unexpected.sort(compareCodeUnits).join(", ")}`;
   if (request.environment !== undefined && request.environment !== "demo") return "only demo deployments can be recorded";
   if (request.service !== DEMO_DEPLOYMENT.service) return `service must be ${DEMO_DEPLOYMENT.service}`;
   if (request.version !== DEMO_DEPLOYMENT.toVersion) return `version must be ${DEMO_DEPLOYMENT.toVersion}`;

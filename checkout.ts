@@ -4,6 +4,7 @@ import { lstat, mkdtemp, readFile, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { compareCodeUnits } from "./compare.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -66,7 +67,7 @@ async function listGitFiles(root: string, args: readonly string[]): Promise<stri
     .split("\0")
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0 && !isRunsPath(entry))
-    .sort();
+    .sort(compareCodeUnits);
 }
 
 async function fingerprintPaths(root: string, relativePaths: readonly string[]): Promise<string> {

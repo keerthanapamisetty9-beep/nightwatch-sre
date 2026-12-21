@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, open, readFile, realpath, writeFile } from "node:f
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
+import { compareCodeUnits } from "./compare.js";
 import { containsSecret } from "./credentials.js";
 import {
   APPROVAL_HOME,
@@ -120,7 +121,7 @@ export function normalizeScope(scope: readonly string[]): string[] {
   if (values.length === 0) {
     throw new ApprovalRejectedError("invalid_request", "Approval scope must name at least one permitted action.");
   }
-  return [...new Set(values)].sort();
+  return [...new Set(values)].sort(compareCodeUnits);
 }
 
 function canonicalJson(value: unknown): string {
@@ -131,7 +132,7 @@ function canonicalJson(value: unknown): string {
     return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
   }
   const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).sort();
+  const keys = Object.keys(record).sort(compareCodeUnits);
   return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
 }
 

@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { FileTraceSink, type LocalSandbox } from "@future-agi/omega-core";
+import { compareCodeUnits } from "./compare.js";
 import {
   CommandSubagentRunner,
   InMemorySubagentSessionStore,
@@ -336,7 +337,7 @@ async function validateRequest(request: TirionCodingRequest): Promise<ValidatedR
   } catch {
     throw new CodingRequestRejectedError(`revision ${revision} is not present in the repository.`);
   }
-  const rootCommits = (await git(repoRoot, ["rev-list", "--max-parents=0", revision])).split("\n").filter(Boolean).sort();
+  const rootCommits = (await git(repoRoot, ["rev-list", "--max-parents=0", revision])).split("\n").filter(Boolean).sort(compareCodeUnits);
   if (request.expectedRootCommit !== undefined) {
     let expectedRoot: string;
     try {

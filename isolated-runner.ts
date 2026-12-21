@@ -6,6 +6,7 @@ import { createServer, isIP } from "node:net";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { compareCodeUnits } from "./compare.js";
 import { redactSecrets } from "./credentials.js";
 import { APPROVAL_HOME } from "./tirion-sandbox.js";
 import { dependencyTreeDigest } from "./validation-dependencies.js";
@@ -265,7 +266,7 @@ export function canonicalJson(value: unknown): string {
     return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(",")}]`;
   }
   const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
+  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort(compareCodeUnits);
   return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
 }
 

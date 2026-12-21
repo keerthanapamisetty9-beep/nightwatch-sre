@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { isAbsolute, resolve, sep } from "node:path";
+import { compareCodeUnits } from "./compare.js";
 import {
   ApprovalRejectedError,
   createHumanApproval,
@@ -55,7 +56,7 @@ function canonicalJson(value: unknown): string {
     return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
   }
   const record = value as Record<string, unknown>;
-  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+  return `{${Object.keys(record).sort(compareCodeUnits).map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
 }
 
 export function assertPatchBinding(binding: PatchBinding): PatchBinding {
@@ -73,7 +74,7 @@ export function assertPatchBinding(binding: PatchBinding): PatchBinding {
   if (!Array.isArray(binding.allowedFiles) || binding.allowedFiles.length === 0 || binding.allowedFiles.some((file) => typeof file !== "string" || file.length === 0)) {
     fail("allowed files are missing.");
   }
-  const sorted = [...new Set(binding.allowedFiles)].sort();
+  const sorted = [...new Set(binding.allowedFiles)].sort(compareCodeUnits);
   if (sorted.length !== binding.allowedFiles.length || sorted.some((file, index) => file !== binding.allowedFiles[index])) {
     fail("allowed files must be unique and sorted.");
   }
@@ -240,7 +241,7 @@ export async function loadPatchBinding(workflowEvidencePath: string): Promise<Lo
     issueKey: String(workerIssue?.key),
     rule: String(workerIssue?.rule),
     revision: String(worker.revision),
-    allowedFiles: [...(worker.allowedFiles as string[])].sort(),
+    allowedFiles: [...(worker.allowedFiles as string[])].sort(compareCodeUnits),
     codingRunId: String(worker.runId),
     patchSha256: String(workerDiff?.patchSha256),
   });

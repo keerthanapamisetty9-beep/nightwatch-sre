@@ -15,6 +15,7 @@
     "tools.ts",
     "skills.ts",
     "nightwatch-sonar-finding.ts",
+    "compare.ts",
     "sonar-tools.ts",
     "credentials.ts",
     "evidence.ts",

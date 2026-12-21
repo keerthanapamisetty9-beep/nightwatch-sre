@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { compareCodeUnits } from "./compare.js";
 import {
   ApprovalRejectedError,
   consumeApproval,
@@ -249,7 +250,7 @@ export function inspectPatchText(patch: string, allowedFiles: readonly string[])
     }
     if (hunkStart === -1) problems.push(`${path} has no content hunks`);
   }
-  return { files: files.sort(), problems };
+  return { files: files.sort(compareCodeUnits), problems };
 }
 
 function gitEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -304,7 +305,7 @@ async function applyApprovedPatch(
     throw new StageError("patch_rejected", "the patch creates, deletes, renames, or changes the mode of a file.", summary.split("\n").slice(0, 10));
   }
   const numstat = (await cloneGit(clone, ["apply", "--numstat", "-z", patchFile])).split("\0").filter(Boolean);
-  const touched = numstat.map((entry) => entry.split("\t")[2] ?? "").sort();
+  const touched = numstat.map((entry) => entry.split("\t")[2] ?? "").sort(compareCodeUnits);
   const outside = touched.filter((path) => !binding.allowedFiles.includes(path));
   if (outside.length > 0 || numstat.some((entry) => entry.startsWith("-\t-\t"))) {
     throw new StageError("patch_rejected", "Git reads the patch as touching files outside the approval or binary content.", outside);
@@ -321,7 +322,7 @@ async function applyApprovedPatch(
   if (unexpected.length > 0 || inspection.metadataProblems.length > 0) {
     throw new StageError("patch_rejected", "applying the patch changed something outside the approved files.", [...unexpected, ...inspection.metadataProblems]);
   }
-  const appliedFiles = inspection.changes.map((change) => change.path).sort();
+  const appliedFiles = inspection.changes.map((change) => change.path).sort(compareCodeUnits);
   const diff = await diffClone(clone, binding.revision, binding.allowedFiles);
   if (diff.summary.patchSha256 !== binding.patchSha256) {
     throw new StageError("patch_rejected", "the applied change does not reproduce the approved patch hash.");

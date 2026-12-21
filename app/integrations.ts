@@ -1,5 +1,6 @@
 import { accessSync, constants, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { compareCodeUnits } from "../compare.js";
 import type { IncidentSource, RawEvent, StoreData } from "./domain.js";
 import {
   INVESTIGATIONS_FLAG,
@@ -149,7 +150,7 @@ export function integrationStatus(
   const ingestAuth = validateIngestTokenConfig(env);
   const model = configuredModel();
   const latest = (values: readonly (string | null | undefined)[]): string | null =>
-    values.filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+    values.filter((value): value is string => Boolean(value)).sort(compareCodeUnits).at(-1) ?? null;
   const sonarActivity = latest([
     ...(data.monitoring?.cycles.filter((cycle) => cycle.status === "succeeded").map((cycle) => cycle.endedAt) ?? []),
     lastReceived(data, "sonarcloud"),
@@ -238,7 +239,7 @@ export function integrationStatus(
         lastActivityAt: data.investigations
           .filter((entry) => entry.tirion.state === "completed")
           .map((entry) => entry.endedAt ?? entry.startedAt)
-          .sort()
+          .sort(compareCodeUnits)
           .at(-1) ?? null,
         lastResult: null,
       },

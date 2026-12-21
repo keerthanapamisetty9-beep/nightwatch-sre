@@ -385,7 +385,7 @@ async function agentProbe(request) {
     externalNetwork: { blocked: attempts.every((attempt) => attempt.result !== "connected"), attempts },
     hostPaths,
     canary: { accessible: canaryReadable },
-    environmentVariables: Object.keys(guestEnvironment()).sort(),
+    environmentVariables: Object.keys(guestEnvironment()).sort(compareCodeUnits),
     credentialFiles,
   };
 }
@@ -411,7 +411,7 @@ const AGENT_LIBRARY = [
   'import path from "node:path";',
   ...Object.entries({ SUITES, SUITE_ENVIRONMENT, GUEST_ROOT, GUEST_PATH, HOME_CREDENTIAL_PATHS, MAX_SUITE_OUTPUT }).map(([name, value]) => `const ${name} = ${JSON.stringify(value)};`),
   `const CREDENTIAL_NAME = ${CREDENTIAL_NAME.toString()};`,
-  ...[sha256, treeDigest, guestEnvironment, guestGit, tryConnect, guestSession, agentPrepare, agentVerify, agentRun, agentProbe, agentMain].map(String),
+  ...[compareCodeUnits, sha256, treeDigest, guestEnvironment, guestGit, tryConnect, guestSession, agentPrepare, agentVerify, agentRun, agentProbe, agentMain].map(String),
 ].join("\n");
 
 /**
@@ -445,10 +445,16 @@ function redact(value) {
   return REDACTIONS.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), String(value));
 }
 
+/** UTF-16 code-unit order, exactly like `sort()` without a comparator; digests depend on it. Shipped to the guest. */
+function compareCodeUnits(a, b) {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 function canonicalJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(",")}]`;
-  const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+  const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort(compareCodeUnits);
   return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
 }
 

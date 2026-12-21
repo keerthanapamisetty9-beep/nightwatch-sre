@@ -157,7 +157,7 @@ async function render() {
     refreshTimer = setTimeout(() => {
       if (!document.activeElement || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
         state.silent = true;
-        render();
+        void render();
       }
     }, 15000);
   }
@@ -752,8 +752,8 @@ async function settingsView() {
 const VIEWS = {
   overview: overviewView,
   incidents: (route) => (route.id ? incidentDetailView(route) : incidentsView(route)),
-  services: (route) => (route.id ? serviceDetailView(route) : servicesView(route)),
-  investigations: (route) => (route.id ? investigationDetailView(route) : investigationsView(route)),
+  services: (route) => (route.id ? serviceDetailView(route) : servicesView()),
+  investigations: (route) => (route.id ? investigationDetailView(route) : investigationsView()),
   activity: activityView,
   reports: reportsView,
   settings: settingsView,
@@ -901,11 +901,11 @@ document.addEventListener("change", (event) => {
 
 window.addEventListener("hashchange", () => {
   demoDeployFlow.cancel();
-  render();
+  void render();
   main().focus();
 });
 
 document.getElementById("brand-mark").innerHTML = icon("moon", 18);
-render();
-refreshChrome();
+void render();
+void refreshChrome();
 setInterval(refreshChrome, 30000);

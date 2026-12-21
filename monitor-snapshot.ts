@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { JsonValue, ToolDefinition, ToolExecutionContext, TraceEvent, TraceSink } from "@future-agi/omega-core";
+import { compareCodeUnits } from "./compare.js";
 import { runsPath } from "./run-paths.js";
 import { assertConsistentSonarSnapshot } from "./sonar-tools.js";
 
@@ -77,7 +78,7 @@ function canonicalJsonValue(value: unknown, seen: Set<object>): string {
     if (!isPlainObject(value)) {
       throw new Error("Canonical JSON rejects unexpected object types.");
     }
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value).sort(compareCodeUnits);
     const fields = keys.map((key) => {
       if (!Object.prototype.hasOwnProperty.call(value, key)) {
         throw new Error("Canonical JSON rejects unexpected object types.");
