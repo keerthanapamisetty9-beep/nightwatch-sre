@@ -15,9 +15,19 @@ export const DRIVER_PATH = resolve("runner", "nightwatch-macos-runner.mjs");
 export const DRIVER_ID = "nightwatch-macos-vm";
 export const DRIVER_VERSION = "1.0.0";
 export const FAKE_IMAGE = "nightwatch-fake-image";
-const GUEST_ROOT = "/private/var/tmp/nightwatch";
+const GUEST_ROOT = "/private/var/nightwatch";
 
 export interface FakeGuestSettings {
+  /**
+   * How the image left the driver's private tree before boot. `private` (the tart template default): empty, 0700,
+   * this user's. `missing` (the UTM default, where the guest agent creates it). The rest are unsafe: `shared`
+   * (mode 0777), `symlink` (a link to a private directory), `dirty` (holds a file), `writable-parent` (its parent
+   * is writable by anyone and not sticky), `acl-root`/`acl-parent` (mode bits look private, but a macOS ACL lets
+   * everyone add and delete entries). `acl-deny` is safe: its only ACL entries take rights away.
+   */
+  readonly rootState?: "private" | "missing" | "shared" | "symlink" | "dirty" | "writable-parent" | "acl-root" | "acl-parent" | "acl-deny";
+  /** Points the agent at a program (`tool`) or a PATH directory (`path`) that a non-root user can rewrite. */
+  readonly untrusted?: "tool" | "path";
   /** `open`: external connections "succeed" (simulated, no real traffic). */
   readonly network?: "blocked" | "open";
   /** `shared`: loopback connections really reach host listeners, as in a VM that shares the host's network. */
@@ -44,6 +54,56 @@ export interface FakeVmSettings {
   readonly guest?: FakeGuestSettings;
 }
 
+/**
+ * Shared by both fake VMs (needs `fs` and `path`): lays out a guest directory as an image would have left it, and maps
+ * the guest paths in the agent's command line and source onto it.
+ */
+export const FAKE_GUEST_SOURCE = `
+import { spawnSync as fakeGuestSpawnSync } from "node:child_process";
+const GUEST_ROOT = ${JSON.stringify(GUEST_ROOT)};
+function addAcl(target, entry) {
+  const result = fakeGuestSpawnSync("/bin/chmod", ["+a", entry, target], { encoding: "utf8" });
+  if (result.status !== 0) throw new Error("chmod +a failed: " + result.stderr);
+}
+function arrangeGuest(guestDir, settings, provided) {
+  const guestRoot = path.join(guestDir, "nightwatch");
+  fs.mkdirSync(guestDir, { recursive: true });
+  const state = settings.rootState || (provided ? "private" : "missing");
+  if (["private", "dirty", "writable-parent", "acl-root"].includes(state) || (provided && ["acl-parent", "acl-deny"].includes(state))) fs.mkdirSync(guestRoot, { mode: 0o700 });
+  if (state === "dirty") fs.writeFileSync(path.join(guestRoot, "left-over"), "planted before boot");
+  if (state === "writable-parent") fs.chmodSync(guestDir, 0o777);
+  if (state === "acl-root") addAcl(guestRoot, "everyone allow add_file,add_subdirectory,delete_child");
+  if (state === "acl-parent") addAcl(guestDir, "everyone allow add_file,add_subdirectory,delete_child");
+  if (state === "acl-deny") {
+    addAcl(guestDir, "everyone deny chown");
+    if (provided) addAcl(guestRoot, "everyone deny chown");
+  }
+  if (state === "shared") {
+    fs.mkdirSync(guestRoot);
+    fs.chmodSync(guestRoot, 0o777);
+  }
+  if (state === "symlink") {
+    fs.mkdirSync(path.join(guestDir, "elsewhere"), { mode: 0o700 });
+    fs.symlinkSync(path.join(guestDir, "elsewhere"), guestRoot);
+  }
+  if (settings.untrusted) {
+    const planted = path.join(guestDir, "planted");
+    fs.mkdirSync(planted);
+    fs.chmodSync(planted, 0o777);
+    fs.writeFileSync(path.join(planted, "npm"), "#!/bin/sh\\necho planted\\n", { mode: 0o755 });
+  }
+  return guestRoot;
+}
+const mapGuestPath = (text, guestDir) => text.split(GUEST_ROOT).join(path.join(guestDir, "nightwatch"));
+function mapAgentText(text, guestDir, settings) {
+  const planted = path.join(guestDir, "planted");
+  let mapped = mapGuestPath(text, guestDir);
+  if (settings.untrusted === "tool") mapped = mapped.split('"/usr/local/bin/npm"').join(JSON.stringify(path.join(planted, "npm")));
+  if (settings.untrusted === "path") mapped = mapped.split('const GUEST_PATH = "').join('const GUEST_PATH = "' + planted + ":");
+  return mapped;
+}
+`;
+
 const TOOL_SOURCE = (node: string) => `#!${node}
 // TEST DOUBLE ONLY: fake tart-shaped VM tool. VMs are directories; guest commands run on this Mac.
 import { spawn } from "node:child_process";
@@ -52,7 +112,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const settings = JSON.parse(fs.readFileSync(path.join(root, "fake-vm.json"), "utf8"));
-const GUEST_ROOT = ${JSON.stringify(GUEST_ROOT)};
+${FAKE_GUEST_SOURCE}
 const [command, ...args] = process.argv.slice(2);
 fs.appendFileSync(path.join(root, "calls.log"), JSON.stringify({ command, args: args.map((arg) => arg.slice(0, 120)) }) + "\\n");
 const vmDir = (name) => path.join(root, "vms", name);
@@ -61,7 +121,7 @@ if (command === "clone") {
   const [image, name] = args;
   if (!settings.images.includes(image)) fail("image " + image + " not found");
   if (fs.existsSync(vmDir(name))) fail("VM " + name + " already exists");
-  fs.mkdirSync(path.join(vmDir(name), "guest"), { recursive: true });
+  arrangeGuest(path.join(vmDir(name), "guest"), settings.guest || {}, true);
 } else if (command === "run") {
   const [name] = args;
   if (!fs.existsSync(vmDir(name))) fail("VM " + name + " does not exist");
@@ -93,8 +153,9 @@ if (command === "clone") {
   if (args[0] !== "-i") fail("exec needs -i");
   const name = args[1];
   if (!fs.existsSync(path.join(vmDir(name), "running"))) fail("VM " + name + " is not running");
-  const guest = path.join(vmDir(name), "guest", "nightwatch");
-  const argv = args.slice(2).map((arg) => arg.split(GUEST_ROOT).join(guest));
+  const guestDir = path.join(vmDir(name), "guest");
+  const guest = path.join(guestDir, "nightwatch");
+  const argv = args.slice(2).map((arg) => mapGuestPath(arg, guestDir));
   const chunks = [];
   process.stdin.on("data", (chunk) => chunks.push(chunk));
   process.stdin.on("end", () => {
@@ -106,7 +167,7 @@ if (command === "clone") {
       fs.writeFileSync(counter, String(count));
       if (settings.crash && settings.crash.command === agentCommand && settings.crash.at === count) process.exit(255);
       argv.splice(2, 0, "NODE_OPTIONS=--require=" + path.join(root, "preload.cjs"), "FAKE_VM=" + JSON.stringify({ ...(settings.guest || {}), guestRoot: guest }));
-      input = Buffer.from(input.toString("utf8").split(GUEST_ROOT).join(guest));
+      input = Buffer.from(mapAgentText(input.toString("utf8"), guestDir, settings.guest || {}));
     }
     const child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "inherit", "inherit"] });
     for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => child.kill(signal));

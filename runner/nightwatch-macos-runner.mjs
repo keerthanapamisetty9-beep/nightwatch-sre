@@ -15,6 +15,10 @@
  * each per session; the suite environment; the guest paths; the VM tool's arguments. Requests carry identifiers,
  * digests, and the host's probe targets only; any other field is refused.
  *
+ * The image must provide GUEST_ROOT empty, owned by the exec user, mode 0700, in root-only /private/var (the UTM
+ * guest agent creates it at boot), and GUEST_TOOLS owned by root (the nodejs.org installer's /usr/local/bin, and
+ * /usr/bin/git). The guest agent refuses to act otherwise.
+ *
  * Lifecycle (fail-closed). Each session moves created -> preflighted -> executing -> completed, or ends blocked,
  * interrupted, or failed; see TRANSITIONS. The v1 contract's `preflight` is sessionless, so `open` also probes the
  * session's own VM (without the host's witness and canary, which only `preflight` carries) before it answers.
@@ -49,9 +53,15 @@ const SUITE_ENVIRONMENT = {
   GEMINI_API_KEY: "nightwatch-offline-validation-placeholder",
   SONAR_TOKEN: "nightwatch-offline-validation-placeholder",
 };
-/** Everything the guest does lives here, inside a VM cloned for this session alone. */
-const GUEST_ROOT = "/private/var/tmp/nightwatch";
-const GUEST_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+/**
+ * Everything the guest does lives here, inside a VM cloned for this session alone. The template provides it empty,
+ * owned by the runner user with mode 0700, in a directory only root can write; the agent re-checks that every time.
+ */
+const GUEST_ROOT = "/private/var/nightwatch";
+/** Only root-owned directories that nobody else can write; the agent refuses to run if that does not hold. */
+const GUEST_PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+/** The guest programs the agent runs, by absolute path, never looked up. They must be root-owned like GUEST_PATH. */
+const GUEST_TOOLS = { node: "/usr/local/bin/node", npm: "/usr/local/bin/npm", git: "/usr/bin/git" };
 const HOST_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 const HOME_CREDENTIAL_PATHS = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config/gh", ".config/gcloud", ".netrc", ".git-credentials", ".npmrc", ".gitconfig", "Library/Keychains"];
 const CREDENTIAL_NAME = /^(\.env(\..+)?|\.npmrc|\.netrc|\.git-credentials|id_rsa.*|id_ed25519.*|.*\.pem|.*\.p12|.*\.key)$/i;
@@ -144,7 +154,7 @@ function guestEnvironment() {
 }
 
 function guestGit(cwd, args) {
-  const result = cp.spawnSync("git", ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
+  const result = cp.spawnSync(GUEST_TOOLS.git, ["-C", cwd, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
     env: { PATH: GUEST_PATH, HOME: path.join(GUEST_ROOT, "home"), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", TZ: "UTC" },
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
@@ -171,15 +181,92 @@ function tryConnect(host, port, ms) {
   });
 }
 
+/**
+ * Why the macOS ACL of `target` lets someone change it, whatever its mode bits say: any `allow` entry granting a
+ * write, delete, or re-permission right. `deny` entries only take rights away. Output that is not exactly a mode
+ * line and numbered entries counts as unreadable, and an unreadable ACL counts as a problem.
+ */
+function aclProblems(target) {
+  const listed = cp.spawnSync("/bin/ls", ["-lde", target], { encoding: "utf8", env: { LC_ALL: "C" }, timeout: 10_000 });
+  const unreadable = [`the ACL of ${target} could not be read`];
+  if (listed.status !== 0 || typeof listed.stdout !== "string") return unreadable;
+  const [header, ...entries] = listed.stdout.replace(/\n$/, "").split("\n");
+  // `ls` shows `@` instead of `+` when a file also has extended attributes, so only a `+` proves an ACL is there.
+  const mode = /^[-bcdlps][-rwxsStT]{9}([@+]?) /.exec(header);
+  if (!mode || (mode[1] === "+" && entries.length === 0)) return unreadable;
+  const rights = new Set(["write", "append", "add_file", "add_subdirectory", "delete", "delete_child", "writeattr", "writeextattr", "writesecurity", "chown"]);
+  const granted = [];
+  for (const [index, line] of entries.entries()) {
+    const entry = /^ ?(\d+): (.+) (allow|deny) ([a-z_]+(?:,[a-z_]+)*)$/.exec(line);
+    if (!entry || Number(entry[1]) !== index) return unreadable;
+    if (entry[3] === "allow" && entry[4].split(",").some((right) => rights.has(right))) granted.push(line.trim());
+  }
+  return granted.length > 0 ? [`${target} has an ACL that lets others change it (${granted.join("; ")})`] : [];
+}
+
+/**
+ * Why `target`, or a directory above it, could be replaced or redirected by a user outside `owners`, through mode
+ * bits or ACLs; empty when it cannot. Above the target, a root-owned sticky directory (such as /private/tmp) is
+ * accepted: nobody else can rename or remove what it holds.
+ */
+function replaceableProblems(target, owners, allowSticky) {
+  for (let current = target; ; current = path.dirname(current)) {
+    const info = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!info) return [`${current} does not exist`];
+    if (info.isSymbolicLink()) return [`${current} is a symbolic link`];
+    const sticky = allowSticky && current !== target && info.isDirectory() && info.uid === 0 && (info.mode & 0o1000) !== 0;
+    if (!owners.includes(info.uid) || ((info.mode & 0o022) !== 0 && !sticky)) {
+      return [`${current} could be replaced by another user (owner ${info.uid}, mode ${(info.mode & 0o7777).toString(8)})`];
+    }
+    const acl = aclProblems(current);
+    if (acl.length > 0) return acl;
+    if (current === path.dirname(current)) return [];
+  }
+}
+
+/** Why the PATH directories or the agent's programs could have been swapped by anyone but root; empty when not. */
+function guestToolProblems() {
+  const problems = [];
+  for (const entry of [...GUEST_PATH.split(":"), ...Object.values(GUEST_TOOLS)]) {
+    let real;
+    try {
+      real = fs.realpathSync(entry);
+    } catch {
+      problems.push(`${entry} does not exist`);
+      continue;
+    }
+    problems.push(...replaceableProblems(real, [0], false));
+  }
+  return problems;
+}
+
+/** Why GUEST_ROOT is not this user's private (0700, unlinked, unreplaceable) directory; `fresh` also requires it empty. */
+function guestRootProblems(fresh) {
+  const uid = process.getuid();
+  const problems = replaceableProblems(GUEST_ROOT, [0, uid], true);
+  if (problems.length > 0) return problems;
+  const info = fs.lstatSync(GUEST_ROOT);
+  if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o077) !== 0) return [`${GUEST_ROOT} must be a directory owned by uid ${uid} with mode 0700`];
+  if (fresh && fs.readdirSync(GUEST_ROOT).length > 0) return [`${GUEST_ROOT} is not empty, so this VM is not a fresh clone`];
+  return [];
+}
+
+/** Refuses to go on unless the tools are root's and, when `fresh` is a boolean, GUEST_ROOT is private. */
+function assertTrustedGuest(fresh) {
+  const problems = [...guestToolProblems(), ...(typeof fresh === "boolean" ? guestRootProblems(fresh) : [])];
+  if (problems.length > 0) throw new Error(`the guest is not safe to use: ${problems.join("; ")}`);
+}
+
 async function guestSession(request) {
+  assertTrustedGuest(false);
   const session = JSON.parse(await fs.promises.readFile(path.join(GUEST_ROOT, "session.json"), "utf8"));
   if (session.sessionId !== request.sessionId || session.nonce !== request.nonce) throw new Error("this VM belongs to a different session");
   return session;
 }
 
-/** Creates the session's private tree. Fails if it exists: every session must start from a fresh VM clone. */
+/** Fills the template's empty, private GUEST_ROOT. Fails if anything is already there: every session needs a fresh clone. */
 async function agentPrepare(request) {
-  await fs.promises.mkdir(GUEST_ROOT, { mode: 0o700 });
+  assertTrustedGuest(true);
   for (const name of ["home", "tmp", "npm-cache", "bundle", "results"]) await fs.promises.mkdir(path.join(GUEST_ROOT, name), { mode: 0o700 });
   await fs.promises.writeFile(path.join(GUEST_ROOT, "session.json"), JSON.stringify({ sessionId: request.sessionId, nonce: request.nonce }), { flag: "wx", mode: 0o600 });
   return { prepared: true };
@@ -262,7 +349,7 @@ async function agentRun(request) {
   const stdout = capture();
   const stderr = capture();
   return new Promise((done) => {
-    const child = cp.spawn("npm", ["run", "--silent", request.script], {
+    const child = cp.spawn(GUEST_TOOLS.npm, ["run", "--silent", request.script], {
       cwd: path.join(GUEST_ROOT, "bundle", "workspace"),
       env: guestEnvironment(),
       detached: true,
@@ -339,19 +426,19 @@ async function agentProbe(request) {
     detail: `Own 127.0.0.1 listener: ${own}; host witness: ${witness}.`,
   };
 
-  // In a session the tree already exists (prepared moments ago); otherwise this throwaway VM creates it.
-  let freshRoot = true;
+  // In a session the tree already exists (prepared moments ago); otherwise this throwaway VM fills the empty root.
+  let rootProblems = [];
   const home = path.join(GUEST_ROOT, "home");
   let homeCreated;
   if (request.session) {
     await guestSession(request.session);
     homeCreated = await fs.promises.lstat(home).then((info) => info.isDirectory() && !info.isSymbolicLink(), () => false);
   } else {
-    await fs.promises.mkdir(GUEST_ROOT, { mode: 0o700 }).catch(() => {
-      freshRoot = false;
-    });
-    homeCreated = freshRoot && (await fs.promises.mkdir(home, { mode: 0o700 }).then(() => true, () => false));
+    assertTrustedGuest(null);
+    rootProblems = guestRootProblems(true);
+    homeCreated = rootProblems.length === 0 && (await fs.promises.mkdir(home, { mode: 0o700 }).then(() => true, () => false));
   }
+  const freshRoot = rootProblems.length === 0;
   const homeEmpty = homeCreated && (await fs.promises.readdir(home)).length === 0;
   const homeWritable = homeCreated && (await fs.promises.writeFile(path.join(home, ".probe"), "x").then(() => true, () => false));
   if (request.session) await fs.promises.rm(path.join(home, ".probe"), { force: true });
@@ -360,7 +447,7 @@ async function agentProbe(request) {
   const disposableHome = {
     ok: freshRoot && homeEmpty && homeWritable,
     approvalHomePresent,
-    detail: freshRoot ? `HOME for the suites is a new, empty, writable directory (${homeEmpty && homeWritable ? "verified" : "not verified"}).` : "The VM already held a NightWatch tree; it is not a fresh clone.",
+    detail: freshRoot ? `HOME for the suites is a new, empty, writable directory (${homeEmpty && homeWritable ? "verified" : "not verified"}).` : `The VM has no fresh, private NightWatch tree: ${rootProblems.join("; ")}.`,
   };
 
   const attempts = [];
@@ -409,9 +496,9 @@ const AGENT_LIBRARY = [
   'import net from "node:net";',
   'import os from "node:os";',
   'import path from "node:path";',
-  ...Object.entries({ SUITES, SUITE_ENVIRONMENT, GUEST_ROOT, GUEST_PATH, HOME_CREDENTIAL_PATHS, MAX_SUITE_OUTPUT }).map(([name, value]) => `const ${name} = ${JSON.stringify(value)};`),
+  ...Object.entries({ SUITES, SUITE_ENVIRONMENT, GUEST_ROOT, GUEST_PATH, GUEST_TOOLS, HOME_CREDENTIAL_PATHS, MAX_SUITE_OUTPUT }).map(([name, value]) => `const ${name} = ${JSON.stringify(value)};`),
   `const CREDENTIAL_NAME = ${CREDENTIAL_NAME.toString()};`,
-  ...[compareCodeUnits, sha256, treeDigest, guestEnvironment, guestGit, tryConnect, guestSession, agentPrepare, agentVerify, agentRun, agentProbe, agentMain].map(String),
+  ...[compareCodeUnits, sha256, treeDigest, guestEnvironment, guestGit, tryConnect, aclProblems, replaceableProblems, guestToolProblems, guestRootProblems, assertTrustedGuest, guestSession, agentPrepare, agentVerify, agentRun, agentProbe, agentMain].map(String),
 ].join("\n");
 
 /**
@@ -590,7 +677,7 @@ class GuestLostError extends Error {}
 class GuestRefusedError extends Error {}
 
 /** The agent's fixed command line: no request data, ever. */
-const AGENT_ARGV = ["/usr/bin/env", "-i", `PATH=${GUEST_PATH}`, "LANG=C", "LC_ALL=C", "node", "--input-type=module", "-"];
+const AGENT_ARGV = ["/usr/bin/env", "-i", `PATH=${GUEST_PATH}`, "LANG=C", "LC_ALL=C", GUEST_TOOLS.node, "--input-type=module", "-"];
 
 /** Runs the guest agent through the VM tool. Its source and request travel on stdin, so nothing persists in the guest. */
 async function agent(vm, name, command, request, timeoutMs) {

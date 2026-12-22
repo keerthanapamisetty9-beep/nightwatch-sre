@@ -52,8 +52,18 @@ VirtioFS shared directory, so the adapter uses exactly one dedicated directory a
 2. **No guest command channel beyond three fixed command lines.** Both the adapter (host side) and the guest agent
    (guest side) accept only:
    - `/usr/bin/true` (boot and liveness checks)
-   - `/usr/bin/env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LANG=C LC_ALL=C node --input-type=module -` (the driver's guest agent; its source arrives on stdin)
-   - `/usr/bin/tar -x -f - -C /private/var/tmp/nightwatch/bundle` (the bundle transfer)
+   - `/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LANG=C LC_ALL=C /usr/local/bin/node --input-type=module -` (the driver's guest agent; its source arrives on stdin)
+   - `/usr/bin/tar -x -f - -C /private/var/nightwatch/bundle` (the bundle transfer)
+
+   The driver's private tree is `/private/var/nightwatch`, never a shared temporary directory. At boot, before any
+   request, the guest agent (as root) creates it owned by the runner user with mode 0700 inside root-only
+   `/private/var`, or refuses every request if it already exists and is not exactly that, or holds anything. The
+   driver's guest agent re-checks owner, mode, ACLs, links, and every parent directory before each command. It
+   runs `node`, `npm`, and `git` by absolute path (`/usr/local/bin/node`, `/usr/local/bin/npm`, `/usr/bin/git`)
+   with the `PATH` above, and refuses to run unless those programs and every `PATH` directory resolve to files and
+   directories owned by root and writable by nobody else, so suite code cannot swap them between commands. "Writable"
+   includes macOS ACLs: any `allow` entry granting a write, append, add, delete, attribute, ownership, or ACL right
+   is refused even when the mode bits look private (`deny` entries are fine); an unreadable ACL is refused too.
 3. **The guest cannot reach the host repository, credentials, or unrelated files.**
    - The template has exactly one shared directory, the mailbox. The adapter parses the template's and every
      clone's `config.plist` before cloning and before booting, and refuses unless: backend `Apple`, macOS on the
@@ -171,8 +181,10 @@ request at a time, verifies the stdin length and hash before running anything, a
    audio, audio input, and clipboard sharing; add one shared directory pointing at a new, empty mailbox directory
    (for example `~/NightWatchRunner/mailbox`, mode 0700, containing an empty `.nightwatch-utm-mailbox`).
 2. Before removing the network device (or from a local installer), inside the template: install Node (same major
-   version as the host) and npm under `/opt/homebrew/bin` or `/usr/local/bin`, and a real `git`; create the
-   runner user (home `/var/empty`, no login); make sure `/private/var/tmp/nightwatch` and `/Users/<you>` do not
+   version as the host) and npm with the official nodejs.org macOS installer, which puts them in `/usr/local/bin`
+   owned by root (Homebrew's `/opt/homebrew` belongs to the installing user and is refused), and the Xcode Command
+   Line Tools for `/usr/bin/git`; create the runner user (home `/var/empty`, no login); make sure
+   `/private/var/nightwatch` is absent or an empty, runner-owned 0700 directory, and that `/Users/<you>` does not
    exist; copy `nightwatch-utm-guest-agent.mjs` to a root-owned location (for example
    `/Library/NightWatch/nightwatch-utm-guest-agent.mjs`, mode 0644); create `/private/var/nightwatch-agent`
    (root, 0700); install a LaunchDaemon:
@@ -181,7 +193,7 @@ request at a time, verifies the stdin length and hash before running anything, a
    <key>Label</key><string>com.nightwatch.utm-guest-agent</string>
    <key>ProgramArguments</key>
    <array>
-     <string>/opt/homebrew/bin/node</string>
+     <string>/usr/local/bin/node</string>
      <string>/Library/NightWatch/nightwatch-utm-guest-agent.mjs</string>
      <string>--mailbox</string><string>/private/var/nightwatch-agent/mailbox</string>
      <string>--run-as</string><string>_nightwatch</string>

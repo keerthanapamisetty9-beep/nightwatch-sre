@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { installNetworkGuard } from "@future-agi/omega-core/testing";
-import { DRIVER_ID, DRIVER_PATH } from "./isolated-runner-driver.test-support.js";
+import { DRIVER_ID, DRIVER_PATH, type FakeGuestSettings } from "./isolated-runner-driver.test-support.js";
 import { RUNNER_CONTRACT, RUNNER_VALIDATION_SCHEMA, isolatedRunnerEnvironment, verifyIsolatedValidationEvidence, workspaceDigest, type TransferBundle, type TrustedRunnerConfig } from "./isolated-runner.js";
 import { REQUIRED_VALIDATION_SCRIPTS, overallValidation, type ValidationCommandRecord } from "./patch-validation.js";
 import { dependencyTreeDigest, type DependencyReport } from "./validation-dependencies.js";
@@ -672,6 +672,46 @@ test("[guest agent] only the three fixed commands run, stdin must match its hash
       await agent.stop();
     }
   });
+});
+
+test("[guest agent] it creates the driver's private tree for the runner user at boot, and refuses every request while that tree is unsafe", async () => {
+  await withFakeUtm({}, async (utm) => {
+    const agent = await startGuestAgent(utm, { rootState: "acl-deny" });
+    try {
+      await writeLease(utm, "e".repeat(32));
+      await agent.bootId();
+      const info = await lstat(join(utm.root, "direct-guest", "nightwatch"));
+      assert.deepEqual([info.isDirectory(), info.mode & 0o777, info.uid], [true, 0o700, process.getuid!()], "a private directory, owned by the user commands run as");
+      assert.equal((await agent.request(["/usr/bin/true"])).result.status, "exited");
+    } finally {
+      await agent.stop();
+    }
+  });
+  const unsafe: [NonNullable<FakeGuestSettings["rootState"]>, RegExp][] = [
+    ["dirty", /nightwatch is not empty, so this VM is not a fresh clone/],
+    ["shared", /nightwatch must be a directory owned by uid \d+ with mode 0700/],
+    ["symlink", /nightwatch must be a directory owned by uid \d+ with mode 0700/],
+    ["writable-parent", /direct-guest must be a directory only root can write/],
+    ["acl-root", /nightwatch has an ACL that lets others change it \(0: group:everyone allow add_file,add_subdirectory,delete_child\)/],
+    ["acl-parent", /direct-guest has an ACL that lets others change it/],
+  ];
+  for (const [rootState, pattern] of unsafe) {
+    await withFakeUtm({}, async (utm) => {
+      const agent = await startGuestAgent(utm, { rootState });
+      try {
+        await writeLease(utm, "f".repeat(32));
+        await agent.bootId();
+        const hello = JSON.parse(await readFile(join(utm.mailbox, "hello.json"), "utf8")) as { isolation: { ok: boolean; problems: string[] } };
+        assert.equal(hello.isolation.ok, false, rootState);
+        assert.match(hello.isolation.problems.join("; "), pattern, rootState);
+        const { result } = await agent.request(["/usr/bin/true"]);
+        assert.equal(result.status, "refused", rootState);
+        assert.match(String(result.reason), /the guest is unsafe/, rootState);
+      } finally {
+        await agent.stop();
+      }
+    });
+  }
 });
 
 test("[guest agent] the command line has no test hooks: it insists on root, a runner user, and a VirtioFS tag", async () => {

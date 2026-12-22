@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DRIVER_ID, DRIVER_PATH, DRIVER_VERSION, PRELOAD_SOURCE, type FakeGuestSettings } from "./isolated-runner-driver.test-support.js";
+import { DRIVER_ID, DRIVER_PATH, DRIVER_VERSION, FAKE_GUEST_SOURCE, PRELOAD_SOURCE, type FakeGuestSettings } from "./isolated-runner-driver.test-support.js";
 import { RUNNER_CONFIG_SCHEMA, vmImageDigest, type PinnedImageFile, type TrustedRunnerConfig } from "./isolated-runner.js";
 import { shortTempRoot } from "./validation-environment.js";
 
@@ -19,7 +19,7 @@ export const UTM_TOOL_PATH = resolve("runner", "nightwatch-utm-tool.mjs");
 export const GUEST_AGENT_PATH = resolve("runner", "nightwatch-utm-guest-agent.mjs");
 export const TEMPLATE = "nightwatch-template";
 export const PROTOCOL = "nightwatch-utm-mailbox/v1";
-export const AGENT_ARGV = ["/usr/bin/env", "-i", "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "node", "--input-type=module", "-"];
+export const AGENT_ARGV = ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "/usr/local/bin/node", "--input-type=module", "-"];
 export const HOST_TOOL_ENV = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: homedir(), LANG: "C", LC_ALL: "C" };
 
 export interface FakeUtmSettings {
@@ -155,20 +155,21 @@ const GUEST_ENTRY_SOURCE = (agentUrl: string) => `// TEST DOUBLE ONLY: boots the
 import fs from "node:fs";
 import path from "node:path";
 import { runGuestAgent } from ${JSON.stringify(agentUrl)};
+${FAKE_GUEST_SOURCE}
 const [mailbox, guestDir, isolation, preload] = process.argv.slice(2);
-const guestRoot = path.join(guestDir, "nightwatch");
-fs.mkdirSync(guestDir, { recursive: true });
-const swap = (text) => text.split("/private/var/tmp/nightwatch").join(guestRoot);
+const settings = JSON.parse(isolation);
+const guestRoot = arrangeGuest(guestDir, settings, false);
 await runGuestAgent({
   mailbox,
   simulatedForTests: true,
+  guestRoot,
   pollMs: 50,
   mapArgv: (argv) => {
-    const mapped = argv.map(swap);
-    if (argv.includes("--input-type=module")) mapped.splice(2, 0, "NODE_OPTIONS=--require=" + preload, "FAKE_VM=" + JSON.stringify({ ...JSON.parse(isolation), guestRoot }));
+    const mapped = argv.map((arg) => mapGuestPath(arg, guestDir));
+    if (argv.includes("--input-type=module")) mapped.splice(2, 0, "NODE_OPTIONS=--require=" + preload, "FAKE_VM=" + JSON.stringify({ ...settings, guestRoot }));
     return mapped;
   },
-  mapAgentSource: swap,
+  mapAgentSource: (source) => mapAgentText(source, guestDir, settings),
 });
 `;
 

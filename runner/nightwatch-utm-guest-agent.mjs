@@ -19,8 +19,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PROTOCOL = "nightwatch-utm-mailbox/v1";
-const GUEST_ROOT = "/private/var/tmp/nightwatch";
-const AGENT_ARGV = ["/usr/bin/env", "-i", "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "node", "--input-type=module", "-"];
+/** The driver's private tree. This agent creates it at boot, owned by the runner user, in root-only /private/var. */
+const GUEST_ROOT = "/private/var/nightwatch";
+const AGENT_ARGV = ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "/usr/local/bin/node", "--input-type=module", "-"];
 const ALLOWED_EXEC = [["/usr/bin/true"], AGENT_ARGV, ["/usr/bin/tar", "-x", "-f", "-", "-C", `${GUEST_ROOT}/bundle`]];
 const BASE_ENV = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "C", LC_ALL: "C" };
 const MAX_REQUEST = 64 * 1024;
@@ -145,6 +146,77 @@ function isolationProblems(mailbox) {
   return problems;
 }
 
+// --- The driver's private tree and programs ----------------------------------------------------------------------
+
+/**
+ * Why the macOS ACL of `target` lets someone change it, whatever its mode bits say: any `allow` entry granting a
+ * write, delete, or re-permission right. `deny` entries only take rights away. Output that is not exactly a mode
+ * line and numbered entries counts as unreadable, and an unreadable ACL counts as a problem.
+ */
+function aclProblems(target) {
+  const listed = cp.spawnSync("/bin/ls", ["-lde", target], { encoding: "utf8", env: BASE_ENV, timeout: 10_000 });
+  const unreadable = [`the ACL of ${target} could not be read`];
+  if (listed.status !== 0 || typeof listed.stdout !== "string") return unreadable;
+  const [header, ...entries] = listed.stdout.replace(/\n$/, "").split("\n");
+  // `ls` shows `@` instead of `+` when a file also has extended attributes, so only a `+` proves an ACL is there.
+  const mode = /^[-bcdlps][-rwxsStT]{9}([@+]?) /.exec(header);
+  if (!mode || (mode[1] === "+" && entries.length === 0)) return unreadable;
+  const rights = new Set(["write", "append", "add_file", "add_subdirectory", "delete", "delete_child", "writeattr", "writeextattr", "writesecurity", "chown"]);
+  const granted = [];
+  for (const [index, line] of entries.entries()) {
+    const entry = /^ ?(\d+): (.+) (allow|deny) ([a-z_]+(?:,[a-z_]+)*)$/.exec(line);
+    if (!entry || Number(entry[1]) !== index) return unreadable;
+    if (entry[3] === "allow" && entry[4].split(",").some((right) => rights.has(right))) granted.push(line.trim());
+  }
+  return granted.length > 0 ? [`${target} has an ACL that lets others change it (${granted.join("; ")})`] : [];
+}
+
+/**
+ * Creates `root` for `owner` (mode 0700) when it is missing, then returns why it is not that user's empty, private
+ * directory inside a directory nobody but root (or this agent) can write, by mode bits or ACLs; empty means it is.
+ * Run once at boot, before any request: a fresh clone holds nothing there yet.
+ */
+export function prepareGuestRoot(root, owner) {
+  const parent = path.dirname(root);
+  const parentInfo = fs.lstatSync(parent, { throwIfNoEntry: false });
+  if (!parentInfo || parentInfo.isSymbolicLink() || !parentInfo.isDirectory() || ![0, process.getuid()].includes(parentInfo.uid) || (parentInfo.mode & 0o022) !== 0) {
+    return [`${parent} must be a directory only root can write, so nobody else can create or replace ${root}`];
+  }
+  const parentAcl = aclProblems(parent);
+  if (parentAcl.length > 0) return parentAcl;
+  try {
+    if (!fs.lstatSync(root, { throwIfNoEntry: false })) {
+      fs.mkdirSync(root, { mode: 0o700 });
+      fs.chownSync(root, owner.uid, owner.gid);
+    }
+    const info = fs.lstatSync(root);
+    if (info.isSymbolicLink() || !info.isDirectory() || info.uid !== owner.uid || (info.mode & 0o777) !== 0o700) return [`${root} must be a directory owned by uid ${owner.uid} with mode 0700`];
+    const rootAcl = aclProblems(root);
+    if (rootAcl.length > 0) return rootAcl;
+    if (fs.readdirSync(root).length > 0) return [`${root} is not empty, so this VM is not a fresh clone`];
+  } catch (error) {
+    return [`${root} could not be prepared (${error.code ?? error.message})`];
+  }
+  return [];
+}
+
+/** Why `file` (resolved) or a directory above it could be replaced by anyone but root, by mode bits or ACLs; empty when it cannot. */
+function notRootOnly(file) {
+  let current;
+  try {
+    current = fs.realpathSync(file);
+  } catch {
+    return [`${file} does not exist`];
+  }
+  for (; ; current = path.dirname(current)) {
+    const info = fs.lstatSync(current);
+    if (info.uid !== 0 || (info.mode & 0o022) !== 0) return [`${current} must be owned by root and writable by nobody else`];
+    const acl = aclProblems(current);
+    if (acl.length > 0) return acl;
+    if (current === path.dirname(current)) return [];
+  }
+}
+
 // --- Processes ----------------------------------------------------------------------------------------------------
 
 function groupAlive(pgid) {
@@ -242,8 +314,9 @@ function sink(file, max, onOverflow) {
 }
 
 /**
- * Runs the guest agent until stopped. `simulatedForTests` disables the root, runner-user, and mount checks and allows
- * the `mapArgv`/`mapAgentSource` hooks; it exists only for offline tests on the host and is never reachable from the
+ * Runs the guest agent until stopped. `simulatedForTests` disables the root, runner-user, mount, and root-owned
+ * program checks, prepares `guestRoot` for the current user instead of GUEST_ROOT for the runner user, and allows the
+ * `mapArgv`/`mapAgentSource` hooks; it exists only for offline tests on the host and is never reachable from the
  * command line.
  */
 export async function runGuestAgent(options) {
@@ -256,12 +329,18 @@ export async function runGuestAgent(options) {
     if (typeof process.getuid !== "function" || process.getuid() !== 0) throw new Error("the guest agent must run as root (it drops to the runner user for every command)");
     if (!runAs || !Number.isInteger(runAs.uid) || runAs.uid <= 0 || !Number.isInteger(runAs.gid) || runAs.gid <= 0) throw new Error("--run-as must name an existing non-root user");
     if (typeof virtiofsTag !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(virtiofsTag)) throw new Error("--virtiofs-tag must be a VirtioFS tag");
+  } else if (typeof options.guestRoot !== "string" || !path.isAbsolute(options.guestRoot)) {
+    throw new Error("the simulated guest needs an absolute guestRoot");
   }
+  const bootProblems = simulatedForTests
+    ? prepareGuestRoot(options.guestRoot, { uid: process.getuid(), gid: process.getgid() })
+    : [...prepareGuestRoot(GUEST_ROOT, runAs), ...notRootOnly(process.execPath), ...notRootOnly(AGENT_ARGV[5])];
+  if (bootProblems.length > 0) log(`refusing requests: ${bootProblems.join("; ")}`);
 
   const bootId = crypto.randomBytes(16).toString("hex");
   let token = null;
   let leaseProblem = null;
-  let isolation = { ok: simulatedForTests, problems: simulatedForTests ? [] : ["not checked yet"] };
+  let isolation = simulatedForTests ? { ok: bootProblems.length === 0, problems: bootProblems } : { ok: false, problems: ["not checked yet"] };
   const stop = new AbortController();
   const processed = new Set();
   const running = new Set();
@@ -273,7 +352,7 @@ export async function runGuestAgent(options) {
     } catch (error) {
       log(`could not arrange the mailbox mount: ${error.message}`);
     }
-    const problems = isolationProblems(mailbox);
+    const problems = [...isolationProblems(mailbox), ...bootProblems];
     isolation = { ok: problems.length === 0, problems };
     if (problems.length > 0) log(`refusing requests: ${problems.join("; ")}`);
   };

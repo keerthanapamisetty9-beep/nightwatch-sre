@@ -27,8 +27,8 @@ const CONFIG_SCHEMA = "nightwatch-utm-tool-config/v1";
 const SELF = fileURLToPath(import.meta.url);
 const CONFIG_PATH = path.join(path.dirname(SELF), "nightwatch-utm-tool.json");
 const MAILBOX_MARKER = ".nightwatch-utm-mailbox";
-const GUEST_ROOT = "/private/var/tmp/nightwatch";
-const AGENT_ARGV = ["/usr/bin/env", "-i", "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "node", "--input-type=module", "-"];
+const GUEST_ROOT = "/private/var/nightwatch";
+const AGENT_ARGV = ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "/usr/local/bin/node", "--input-type=module", "-"];
 /** The only guest command lines the driver issues; anything else is refused here and again in the guest. */
 const ALLOWED_EXEC = [["/usr/bin/true"], AGENT_ARGV, ["/usr/bin/tar", "-x", "-f", "-", "-C", `${GUEST_ROOT}/bundle`]];
 /** The driver's VM names: `nwvm-pf-<24 hex>` for preflight, `nwvm-<32 hex>` for sessions. */

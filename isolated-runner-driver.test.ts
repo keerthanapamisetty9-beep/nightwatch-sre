@@ -13,6 +13,7 @@ import {
   DRIVER_VERSION,
   createFakeVm,
   fakeVmRunnerConfig,
+  type FakeGuestSettings,
   type FakeVm,
   type FakeVmSettings,
 } from "./isolated-runner-driver.test-support.js";
@@ -616,7 +617,7 @@ test("[simulated VM] lifecycle: created, preflighted, executing, completed, each
     const agentCalls = calls.filter((call) => call.command === "exec" && call.args.includes("--input-type=module"));
     assert.ok(agentCalls.length >= FIVE.length + 3, "prepare, probe, verify, and every suite went through the agent");
     for (const call of agentCalls) {
-      assert.deepEqual(call.args.slice(2), ["/usr/bin/env", "-i", "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "node", "--input-type=module", "-"], "the agent's arguments are fixed");
+      assert.deepEqual(call.args.slice(2), ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C", "/usr/local/bin/node", "--input-type=module", "-"], "the agent's arguments are fixed");
     }
     for (const arg of calls.flatMap((call) => call.args)) {
       assert.equal(arg.includes(session.nonce), false, "the session nonce never appears in a command line");
@@ -644,6 +645,87 @@ test("[simulated VM] open is blocked when the session's own VM fails isolation, 
       refused(await callDriver(vm, "open", { nonce: fresh, runnerId: DRIVER_ID }), /nonce was already used/, `${label}: the nonce is spent`);
     }
   });
+});
+
+test("[simulated VM] the guest's private tree and programs: an unsafe guest root, or a program or PATH directory a non-root user could rewrite, blocks open and preflight before any candidate code runs", async () => {
+  await withFakeVm({}, async (vm, root) => {
+    const config = fakeVmRunnerConfig(vm);
+    const cases: [string, FakeGuestSettings, RegExp][] = [
+      ["missing root", { rootState: "missing" }, /guest\/nightwatch does not exist/],
+      ["world-writable root", { rootState: "shared" }, /guest\/nightwatch could be replaced by another user \(owner \d+, mode 777\)/],
+      ["root replaced by a link", { rootState: "symlink" }, /guest\/nightwatch is a symbolic link/],
+      ["root already holds files", { rootState: "dirty" }, /guest\/nightwatch is not empty, so this VM is not a fresh clone/],
+      ["root under a writable, non-sticky parent", { rootState: "writable-parent" }, /\/guest could be replaced by another user \(owner \d+, mode 777\)/],
+      ["root opened up by an ACL despite mode 0700", { rootState: "acl-root" }, /guest\/nightwatch has an ACL that lets others change it \(0: group:everyone allow add_file,add_subdirectory,delete_child\)/],
+      ["parent opened up by an ACL despite mode 0755", { rootState: "acl-parent" }, /\/guest has an ACL that lets others change it/],
+      ["npm someone else can rewrite", { untrusted: "tool" }, /planted\/npm could be replaced by another user/],
+      ["a PATH directory anyone can write", { untrusted: "path" }, /planted could be replaced by another user \(owner \d+, mode 777\)/],
+    ];
+    for (const [label, guest, pattern] of cases) {
+      await vm.configure({ guest });
+      blocked(await callDriver(vm, "open", { nonce: nonce(), runnerId: DRIVER_ID }), pattern, label);
+      assert.deepEqual(await vm.vms(), [], `${label}: the VM was left behind`);
+      const preflight = await preflightRunner(commandRunnerDriver(config), config, false);
+      assert.notEqual(preflight.status, "passed", `${label}: preflight passed`);
+      assert.match(JSON.stringify(preflight), pattern, `${label}: preflight names the problem`);
+    }
+
+    await vm.configure({ guest: { rootState: "acl-deny" } });
+    const restricted = await openSession(vm);
+    assert.equal((await callDriver(vm, "destroy", { sessionId: restricted.sessionId })).code, 0, "ACL entries that only deny rights are accepted");
+
+    await vm.configure({});
+    const fixture = await candidateFixture(root, { "test:coding": "pass" });
+    const session = await openSession(vm);
+    const [name] = await vm.vms();
+    await chmod(join(vm.root, "vms", name!, "guest", "nightwatch"), 0o777);
+    const received = await callDriver(vm, "receive", { sessionId: session.sessionId, bundle: await stageBundle(fixture, session.nonce) });
+    assert.notEqual(received.code, 0, "a guest root opened up after prepare is not trusted again");
+    assert.match(received.stderr, /guest\/nightwatch could be replaced by another user/);
+    await callDriver(vm, "destroy", { sessionId: session.sessionId });
+  });
+});
+
+test("[unit] the driver's and the UTM guest agent's ACL checks read `ls -lde` strictly and fail closed on anything unexpected", async () => {
+  const header = "drwxr-xr-x+ 3 root  wheel  96 Dec 22 12:00 /x";
+  const cases: [string, string, number, "ok" | "granted" | "unreadable"][] = [
+    ["no ACL", "drwxr-xr-x  43 root  wheel  1376 Dec 17 10:14 /x\n", 0, "ok"],
+    ["deny entries only", `${header}\n 0: group:everyone deny delete,chown\n`, 0, "ok"],
+    ["allow without write rights", `${header}\n 0: group:everyone allow list,search,readattr\n`, 0, "ok"],
+    ["allow add_file", `${header}\n 0: group:everyone allow list,add_file\n`, 0, "granted"],
+    ["inherited allow write", `${header}\n 0: user:someone inherited allow write,append,file_inherit\n`, 0, "granted"],
+    ["second entry allows delete_child", `${header}\n 0: group:everyone deny chown\n 1: group:staff allow delete_child\n`, 0, "granted"],
+    ["principal with spaces and the word allow", `${header}\n 0: group:a allow b allow write\n`, 0, "granted"],
+    ["ACL shown as @ (extended attributes too)", "drwxr-xr-x@ 3 root  wheel  96 Dec 22 12:00 /x\n 0: group:everyone allow writeattr\n", 0, "granted"],
+    ["+ but no entries (truncated)", `${header}\n`, 0, "unreadable"],
+    ["entries missing in the middle", `${header}\n 0: group:everyone deny chown\n 2: group:staff allow write\n`, 0, "unreadable"],
+    ["entry without an index colon", `${header}\n 0 group:everyone allow write\n`, 0, "unreadable"],
+    ["entry with unknown decision", `${header}\n 0: group:everyone grant write\n`, 0, "unreadable"],
+    ["a name that spans lines", "drwxr-xr-x  3 root  wheel  96 Dec 22 12:00 /x\ny\n", 0, "unreadable"],
+    ["empty output", "", 0, "unreadable"],
+    ["not a mode line", "ls: /x: No such file or directory\n", 0, "unreadable"],
+    ["ls failed", "", 1, "unreadable"],
+  ];
+  const bodies: string[] = [];
+  for (const file of [DRIVER_PATH, join(DRIVER_PATH, "..", "nightwatch-utm-guest-agent.mjs")]) {
+    const source = await readFile(file, "utf8");
+    const start = source.indexOf("function aclProblems(target) {");
+    assert.ok(start > 0, `${file} has aclProblems`);
+    const body = source.slice(start, source.indexOf("\n}\n", start) + 2);
+    bodies.push(body.replace(/env: [^,]+, timeout/, "env, timeout"));
+    for (const [label, stdout, status, expected] of cases) {
+      const calls: string[][] = [];
+      const check = new Function("cp", "BASE_ENV", `${body}\nreturn aclProblems;`)(
+        { spawnSync: (file: string, args: string[]) => (calls.push([file, ...args]), { status, stdout }) },
+        { LC_ALL: "C" },
+      ) as (target: string) => string[];
+      const problems = check("/x");
+      assert.deepEqual(calls, [["/bin/ls", "-lde", "/x"]], `${label}: runs /bin/ls by absolute path`);
+      const got = problems.length === 0 ? "ok" : /could not be read/.test(problems[0]!) ? "unreadable" : /lets others change it/.test(problems[0]!) ? "granted" : "other";
+      assert.equal(got, expected, `${file}: ${label}: ${JSON.stringify(problems)}`);
+    }
+  }
+  assert.equal(bodies[0], bodies[1], "the driver and the guest agent enforce the same ACL policy");
 });
 
 test("[simulated VM] cleanup failures are never silent: they fail the session, exit 1, reach the host as a crash, and stop new VMs until resolved", async () => {
