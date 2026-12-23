@@ -5,6 +5,18 @@
 node_modules/
 dist/
 .env
+data/
+
+# Run evidence stays local (traces, patches, session files, stores, server logs).
+# Only the unattended-run log and the Morning Reports are published.
+runs/*
+!runs/autopilot/
+runs/autopilot/*
+!runs/autopilot/autopilot.jsonl
+!runs/reports/
+
+# Rendered LaunchAgent: machine-specific paths. The template is committed.
+ops/launchd/*.plist
 
 # Local backups
 *.backup
